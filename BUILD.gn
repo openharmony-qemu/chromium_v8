@@ -1090,6 +1090,8 @@ config("internal_config_base") {
   cflags = []
   if (v8_component_build) {
     cflags += [ "-U_FORTIFY_SOURCE" ]
+  }
+  if (v8_component_build || v8_enable_jitfort) {
     include_dirs += [
       "//arkweb/chromium_ext/v8"
     ]
@@ -1896,6 +1898,9 @@ config("features") {
   }
   if (is_ohos && v8_enable_jitfort) {
     defines += [ "V8_ENABLE_JITFORT" ]
+  }
+  if (is_ohos && arkweb_enable_jitfort) {
+    defines += [ "ARKWEB_ENABLE_JITFORT" ]
   }
 }
 
