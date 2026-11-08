@@ -1910,6 +1910,14 @@ class Heap final {
   void CheckHeapLimitReached();
   bool ReachedHeapLimit();
 
+  // Runs the fatal-point OOM dump hooks: the legacy on-disk dump (gated by
+  // the heap_dump_on_oom flag) and the registered OOM dump callback. Fills
+  // event_config (caller-owned stack buffer) with config data from the dump
+  // decision callback, for the OOM error report; the buffer is left empty
+  // when no hook produces config data. No-op in builds without the OOM dump
+  // extension. On return event_config is always a null-terminated string.
+  void InvokeOOMDumpHooks(char* event_config);
+
 #ifdef V8_ENABLE_OHOS_OOM_MONITOR
   // Notifies the OHOS OOM monitor callback. Only called on JS heap OOM,
   // never on process OOM, where the heap is not yet initialized and
@@ -1923,7 +1931,9 @@ class Heap final {
   // passing a JSON dump of the heap statistics. Only called on JS heap OOM,
   // never on process OOM, where dumping heap statistics is both meaningless
   // and unsafe.
-  void InvokeJSVMOOMCallback(const char* location);
+  // event_config: config data written by the OOM dump callback at this fatal
+  // point (caller-owned stack buffer); empty when no dump path ran.
+  void InvokeJSVMOOMCallback(const char* location, const char* event_config = "");
 #endif
   bool HasConsecutiveIneffectiveMarkCompact() const;
 

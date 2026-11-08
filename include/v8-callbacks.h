@@ -243,10 +243,14 @@ using OOMErrorCallbackWithData = void (*)(const char* location,
 #ifdef OHOS_JS_ENGINE
 // heap_stat: JSON string containing heap statistics from Heap::DumpJSONHeapStatistics.
 // The lifetime of heap_stat is within this callback; do not store or use it after the callback returns.
+// event_config: config data produced by the OOM dump decision callback at the fatal
+// point; empty when no dump/decision path ran (e.g. CALL_AND_RETRY_LAST).
+// The lifetime of event_config is same as heap_stat.
 using OOMErrorCallbackWithIsolate = void (*)(Isolate* isolate,
                                              const char* location,
                                              const OOMDetails& details,
-                                             const char* heap_stat);
+                                             const char* heap_stat,
+                                             const char* event_config);
 #endif
 
 using MessageCallback = void (*)(Local<Message> message, Local<Value> data);
