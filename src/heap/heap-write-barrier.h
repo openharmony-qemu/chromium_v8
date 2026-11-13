@@ -96,10 +96,13 @@ class V8_EXPORT_PRIVATE WriteBarrier final {
                                   WriteBarrierMode mode = UPDATE_WRITE_BARRIER);
   static inline void ForDescriptorArray(Tagged<DescriptorArray>,
                                         int number_of_own_descriptors);
-  static inline void ForArrayBufferExtension(Tagged<JSArrayBuffer> host,
+  template <typename IsolateT>
+  static inline void ForArrayBufferExtension(IsolateT* isolate,
+                                             Tagged<JSArrayBuffer> host,
                                              ArrayBufferExtension* extension);
+  template <typename IsolateT>
   static inline void ForExternalPointer(
-      Tagged<HeapObject> host, ExternalPointerSlot slot,
+      IsolateT* isolate, Tagged<HeapObject> host, ExternalPointerSlot slot,
       ExternalPointerHandle handle,
       WriteBarrierMode mode = UPDATE_WRITE_BARRIER);
   static inline void ForIndirectPointer(
@@ -183,7 +186,13 @@ class V8_EXPORT_PRIVATE WriteBarrier final {
 
   static bool PageFlagsAreConsistent(Tagged<HeapObject> object);
 
-  static inline bool IsMarking(Tagged<HeapObject> object);
+  template <typename IsolateT>
+  static inline bool IsLocalMarking(IsolateT* isolate);
+
+  template <typename IsolateT>
+  static inline bool IsAnyMarking(IsolateT* isolate);
+
+  static inline bool IsMarkingUntrusted(Tagged<HeapObject> object);
 
   static inline void Marking(Tagged<HeapObject> host, HeapObjectSlot,
                              Tagged<HeapObject> value);
@@ -191,7 +200,9 @@ class V8_EXPORT_PRIVATE WriteBarrier final {
                              Tagged<MaybeObject> value);
   static inline void MarkingForRelocInfo(Tagged<InstructionStream> host,
                                          RelocInfo*, Tagged<HeapObject> value);
-  static inline void Marking(Tagged<HeapObject> host, ExternalPointerSlot slot,
+  template <typename IsolateT>
+  static inline void Marking(IsolateT* isolate, Tagged<HeapObject> host,
+                             ExternalPointerSlot slot,
                              ExternalPointerHandle handle);
   static inline void Marking(Tagged<HeapObject> host, IndirectPointerSlot slot);
   static inline void Marking(Tagged<TrustedObject> host,

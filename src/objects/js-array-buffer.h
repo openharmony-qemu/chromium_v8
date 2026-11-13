@@ -51,7 +51,9 @@ class JSArrayBuffer
   inline void set_backing_store(Isolate* isolate, void* value);
 
   // [extension]: extension object used for GC
-  DECL_PRIMITIVE_ACCESSORS(extension, ArrayBufferExtension*)
+  inline ArrayBufferExtension* extension() const;
+  template <typename IsolateT>
+  inline void set_extension(IsolateT* isolate, ArrayBufferExtension* value);
   inline void init_extension();
   // Returns the current extension and resets it to nullptr. Expects a witness
   // DisallowGarbageCollection to make sure the returned extension isn't freed

@@ -100,7 +100,7 @@ JSSynchronizationPrimitive::SetWaiterQueueHead(Isolate* requester,
       // threads may access an uninitialized table entry and crash.
       base::AsAtomic32::Release_Store(waiter_queue_head_handle_location(),
                                       handle);
-      EXTERNAL_POINTER_WRITE_BARRIER(*this, kWaiterQueueHeadOffset,
+      EXTERNAL_POINTER_WRITE_BARRIER(requester, *this, kWaiterQueueHeadOffset,
                                      kWaiterQueueNodeTag, handle);
       return new_state;
     }

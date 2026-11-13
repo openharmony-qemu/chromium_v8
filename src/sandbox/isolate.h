@@ -41,6 +41,8 @@ class V8_EXPORT_PRIVATE IsolateForSandbox final {
 
   inline JSDispatchTable& GetJSDispatchTable();
 
+  Isolate* GetIsolate() const { return isolate_; }
+
   // Object is needed as a witness that this handle does not come from the
   // shared space.
   inline ExternalPointerTag GetExternalPointerTableTagFor(

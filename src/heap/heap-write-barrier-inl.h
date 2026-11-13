@@ -13,6 +13,7 @@
 // Clients of this interface shouldn't depend on lots of heap internals.
 // Do not include anything from src/heap here!
 
+#include "src/execution/isolate-data.h"
 #include "src/heap/heap-layout-inl.h"
 #include "src/heap/marking-barrier.h"
 #include "src/heap/memory-chunk.h"
@@ -218,15 +219,20 @@ void WriteBarrier::ForEphemeronHashTable(Tagged<EphemeronHashTable> host,
 }
 
 // static
-void WriteBarrier::ForExternalPointer(Tagged<HeapObject> host,
+template <typename IsolateT>
+void WriteBarrier::ForExternalPointer(IsolateT* isolate, Tagged<HeapObject> host,
                                       ExternalPointerSlot slot,
                                       ExternalPointerHandle handle,
                                       WriteBarrierMode mode) {
+#ifdef V8_COMPRESS_POINTERS
   if (mode == SKIP_WRITE_BARRIER) {
     SLOW_DCHECK(HeapLayout::InYoungGeneration(host));
     return;
   }
-  Marking(host, slot, handle);
+  Marking(isolate, host, slot, handle);
+#else
+  UNREACHABLE();
+#endif  // V8_COMPRESS_POINTERS
 }
 
 // static
@@ -320,7 +326,21 @@ void WriteBarrier::GenerationalForRelocInfo(Tagged<InstructionStream> host,
 }
 
 // static
-bool WriteBarrier::IsMarking(Tagged<HeapObject> object) {
+template <typename IsolateT>
+bool WriteBarrier::IsLocalMarking(IsolateT* isolate) {
+  DCHECK_NOT_NULL(isolate);
+  return isolate->isolate_data()->is_local_marking();
+}
+
+// static
+template <typename IsolateT>
+bool WriteBarrier::IsAnyMarking(IsolateT* isolate) {
+  DCHECK_NOT_NULL(isolate);
+  return isolate->isolate_data()->is_any_marking_active();
+}
+
+// static
+bool WriteBarrier::IsMarkingUntrusted(Tagged<HeapObject> object) {
   return MemoryChunk::FromHeapObject(object)->IsMarking();
 }
 
@@ -350,7 +370,7 @@ void WriteBarrier::Marking(Tagged<HeapObject> host, MaybeObjectSlot slot,
 
 void WriteBarrier::Marking(Tagged<HeapObject> host, HeapObjectSlot slot,
                            Tagged<HeapObject> value) {
-  if (V8_LIKELY(!IsMarking(host))) {
+  if (V8_LIKELY(!IsMarkingUntrusted(host))) {
     return;
   }
   MarkingSlow(host, slot, value);
@@ -359,7 +379,7 @@ void WriteBarrier::Marking(Tagged<HeapObject> host, HeapObjectSlot slot,
 void WriteBarrier::MarkingForRelocInfo(Tagged<InstructionStream> host,
                                        RelocInfo* reloc_info,
                                        Tagged<HeapObject> value) {
-  if (V8_LIKELY(!IsMarking(host))) {
+  if (V8_LIKELY(!IsMarkingUntrusted(host))) {
     return;
   }
   MarkingSlow(host, reloc_info, value);
@@ -375,9 +395,11 @@ void WriteBarrier::SharedForRelocInfo(Tagged<InstructionStream> host,
   SharedSlow(host, reloc_info, value);
 }
 
-void WriteBarrier::ForArrayBufferExtension(Tagged<JSArrayBuffer> host,
+template <typename IsolateT>
+void WriteBarrier::ForArrayBufferExtension(IsolateT* isolate,
+                                           Tagged<JSArrayBuffer> host,
                                            ArrayBufferExtension* extension) {
-  if (!extension || V8_LIKELY(!IsMarking(host))) {
+  if (!extension || V8_LIKELY(!IsLocalMarking(isolate))) {
     return;
   }
   MarkingSlow(host, extension);
@@ -385,22 +407,28 @@ void WriteBarrier::ForArrayBufferExtension(Tagged<JSArrayBuffer> host,
 
 void WriteBarrier::ForDescriptorArray(Tagged<DescriptorArray> descriptor_array,
                                       int number_of_own_descriptors) {
-  if (V8_LIKELY(!IsMarking(descriptor_array))) {
+  if (V8_LIKELY(!IsMarkingUntrusted(descriptor_array))) {
     return;
   }
   MarkingSlow(descriptor_array, number_of_own_descriptors);
 }
 
-void WriteBarrier::Marking(Tagged<HeapObject> host, ExternalPointerSlot slot,
+template <typename IsolateT>
+void WriteBarrier::Marking(IsolateT* isolate, Tagged<HeapObject> host,
+                           ExternalPointerSlot slot,
                            ExternalPointerHandle handle) {
-  if (V8_LIKELY(!IsMarking(host))) {
+#ifdef V8_COMPRESS_POINTERS
+  if (V8_LIKELY(!IsAnyMarking(isolate))) {
     return;
   }
   MarkingSlow(host, slot, handle);
+#else
+  UNREACHABLE();
+#endif  // V8_COMPRESS_POINTERS
 }
 
 void WriteBarrier::Marking(Tagged<HeapObject> host, IndirectPointerSlot slot) {
-  if (V8_LIKELY(!IsMarking(host))) {
+  if (V8_LIKELY(!IsMarkingUntrusted(host))) {
     return;
   }
   MarkingSlow(host, slot);
@@ -409,14 +437,14 @@ void WriteBarrier::Marking(Tagged<HeapObject> host, IndirectPointerSlot slot) {
 void WriteBarrier::Marking(Tagged<TrustedObject> host,
                            ProtectedPointerSlot slot,
                            Tagged<TrustedObject> value) {
-  if (V8_LIKELY(!IsMarking(host))) {
+  if (V8_LIKELY(!IsMarkingUntrusted(host))) {
     return;
   }
   MarkingSlow(host, slot, value);
 }
 
 void WriteBarrier::Marking(Tagged<HeapObject> host, JSDispatchHandle handle) {
-  if (V8_LIKELY(!IsMarking(host))) {
+  if (V8_LIKELY(!IsMarkingUntrusted(host))) {
     return;
   }
   MarkingSlow(host, handle);
@@ -436,7 +464,7 @@ void WriteBarrier::ForCppHeapPointer(Tagged<CppHeapPointerWrapperObjectT> host,
   // Note: this is currently a combined barrier for marking both the
   // CppHeapPointerTable entry and the referenced object.
 
-  if (V8_LIKELY(!IsMarking(host))) {
+  if (V8_LIKELY(!IsMarkingUntrusted(host))) {
 #if defined(CPPGC_YOUNG_GENERATION)
     // There is no young-gen CppHeapPointerTable space so we should not mark
     // the table entry in this case.
