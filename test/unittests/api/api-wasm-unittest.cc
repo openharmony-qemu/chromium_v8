@@ -3,7 +3,9 @@
 // found in the LICENSE file.
 
 #include <memory>
+#include <string_view>
 #include <thread>  // NOLINT(build/c++11)
+#include <variant>
 
 #include "include/v8-context.h"
 #include "include/v8-function-callback.h"
@@ -13,9 +15,11 @@
 #include "include/v8-promise.h"
 #include "include/v8-wasm.h"
 #include "src/api/api-inl.h"
+#include "src/base/vector.h"
 #include "src/handles/global-handles.h"
 #include "src/wasm/wasm-features.h"
 #include "src/wasm/wasm-js.h"
+#include "src/wasm/wasm-objects-inl.h"
 #include "test/common/flag-utils.h"
 #include "test/common/wasm/wasm-macro-gen.h"
 #include "test/unittests/heap/heap-utils.h"
@@ -299,6 +303,139 @@ TEST_F(ApiWasmTest, WasmModuleCompilation_Basic) {
   CHECK(!module_object.IsEmpty());
   CHECK(!try_catch.HasCaught());
   CHECK(!isolate()->HasPendingException());
+}
+
+namespace {
+
+// Compiles {bytes} through {WasmModuleCompilation}, optionally setting a source
+// URL, and returns the resulting module object. The fork has no
+// {WasmModuleObject::Compile} overload taking a source URL, so this is the
+// path through which embedders (e.g. streaming compilation with a response
+// URL) hand a URL to V8.
+Local<WasmModuleObject> CompileWithUrl(Isolate* isolate,
+                                       base::Vector<const uint8_t> bytes,
+                                       std::string_view url) {
+  WasmModuleCompilation compilation;
+  if (!url.empty()) compilation.SetUrl(url.data(), url.size());
+  compilation.OnBytesReceived(bytes.begin(), bytes.size());
+  WasmModuleCompilation::ModuleCachingCallback no_caching_callback;
+  // The resolution callback runs inside its own HandleScope, so keep the
+  // module alive in a persistent handle until the caller can use it.
+  Global<WasmModuleObject> module_object;
+  compilation.Finish(
+      isolate, no_caching_callback,
+      [isolate, &module_object](
+          std::variant<Local<WasmModuleObject>, Local<Value>> module_or_error) {
+        CHECK(std::holds_alternative<Local<WasmModuleObject>>(module_or_error));
+        CHECK(module_object.IsEmpty());
+        module_object.Reset(isolate,
+                            std::get<Local<WasmModuleObject>>(module_or_error));
+      });
+  // Compilation of modules with functions finishes on background threads;
+  // wait until the resolution task has run on the foreground.
+  while (module_object.IsEmpty()) {
+    v8::platform::PumpMessageLoop(
+        internal::V8::GetCurrentPlatform(), isolate,
+        v8::platform::MessageLoopBehavior::kWaitForWork);
+  }
+  return module_object.Get(isolate);
+}
+
+}  // namespace
+
+TEST_F(ApiWasmTest, WasmModuleCompilation_SourceUrlPerScript) {
+  Isolate::Scope iscope(isolate());
+  HandleScope scope(isolate());
+  Local<Context> context = Context::New(isolate());
+  Context::Scope cscope(context);
+  TryCatch try_catch(isolate());
+
+  constexpr std::string_view kUrl1 = "file:///test/module1.wasm";
+  Local<WasmModuleObject> with_url1 = CompileWithUrl(
+      isolate(), base::ArrayVector(kMinimalWasmModuleBytes), kUrl1);
+  CHECK_EQ(kUrl1, with_url1->GetCompiledModule().source_url());
+
+  // Compiling the same module bytes with a different source URL creates a
+  // separate script with its own URL rather than reusing the previous URL.
+  constexpr std::string_view kUrl2 = "file:///test/module2.wasm";
+  Local<WasmModuleObject> with_url2 = CompileWithUrl(
+      isolate(), base::ArrayVector(kMinimalWasmModuleBytes), kUrl2);
+  CHECK_EQ(kUrl2, with_url2->GetCompiledModule().source_url());
+  CHECK_EQ(i::Cast<i::WasmModuleObject>(*Utils::OpenDirectHandle(*with_url1))
+               ->native_module(),
+           i::Cast<i::WasmModuleObject>(*Utils::OpenDirectHandle(*with_url2))
+               ->native_module());
+  CHECK_NE(i::Cast<i::WasmModuleObject>(*Utils::OpenDirectHandle(*with_url1))
+               ->script(),
+           i::Cast<i::WasmModuleObject>(*Utils::OpenDirectHandle(*with_url2))
+               ->script());
+
+  // Without a source URL, a wasm:// URL is synthesized even when a script with
+  // an explicit URL already exists for the same module bytes.
+  Local<WasmModuleObject> plain =
+      CompileWithUrl(isolate(), base::ArrayVector(kMinimalWasmModuleBytes), {});
+  CHECK_EQ(0u, plain->GetCompiledModule().source_url().find("wasm://wasm/"));
+
+  // Compiling again with the first URL reuses that script.
+  Local<WasmModuleObject> with_url1_again = CompileWithUrl(
+      isolate(), base::ArrayVector(kMinimalWasmModuleBytes), kUrl1);
+  CHECK_EQ(kUrl1, with_url1_again->GetCompiledModule().source_url());
+  CHECK_EQ(
+      i::Cast<i::WasmModuleObject>(*Utils::OpenDirectHandle(*with_url1))
+          ->script(),
+      i::Cast<i::WasmModuleObject>(*Utils::OpenDirectHandle(*with_url1_again))
+          ->script());
+  CHECK(!try_catch.HasCaught());
+}
+
+// Regression test for https://crbug.com/564190098.
+TEST_F(ApiWasmTest, WasmCompileSourceUrlNotLeakedAcrossTrapStacks) {
+  Isolate::Scope iscope(isolate());
+  HandleScope scope(isolate());
+
+  // Minimal Wasm module exporting `boom()` which traps with `unreachable`.
+  const uint8_t kTrappingModuleBytes[] = {
+      0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00, 0x01, 0x04, 0x01, 0x60,
+      0x00, 0x00, 0x03, 0x02, 0x01, 0x00, 0x07, 0x08, 0x01, 0x04, 0x62, 0x6f,
+      0x6f, 0x6d, 0x00, 0x00, 0x0a, 0x05, 0x01, 0x03, 0x00, 0x00, 0x0b};
+
+  constexpr std::string_view kVictimUrl =
+      "https://victim.example/module.wasm?secret=VICTIM_SECRET";
+  constexpr std::string_view kAttackerUrl =
+      "https://attacker.example/module.wasm";
+
+  Local<Context> victim_context = Context::New(isolate());
+  Local<WasmModuleObject> victim_module;
+  {
+    Context::Scope victim_scope(victim_context);
+    victim_module = CompileWithUrl(
+        isolate(), base::ArrayVector(kTrappingModuleBytes), kVictimUrl);
+    CHECK_EQ(kVictimUrl, victim_module->GetCompiledModule().source_url());
+  }
+
+  Local<Context> attacker_context = Context::New(isolate());
+  {
+    Context::Scope attacker_scope(attacker_context);
+    Local<WasmModuleObject> attacker_module = CompileWithUrl(
+        isolate(), base::ArrayVector(kTrappingModuleBytes), kAttackerUrl);
+    CHECK_EQ(kAttackerUrl, attacker_module->GetCompiledModule().source_url());
+
+    CHECK(attacker_context->Global()
+              ->Set(attacker_context,
+                    String::NewFromUtf8Literal(isolate(), "mod"),
+                    attacker_module)
+              .FromJust());
+    Local<Value> stack_val = RunJS(
+        "try {\n"
+        "  new WebAssembly.Instance(mod).exports.boom();\n"
+        "} catch (e) {\n"
+        "  e.stack;\n"
+        "}");
+    String::Utf8Value stack_utf8(isolate(), stack_val);
+    std::string_view stack(*stack_utf8, stack_utf8.length());
+    CHECK_NE(std::string_view::npos, stack.find(kAttackerUrl));
+    CHECK_EQ(std::string_view::npos, stack.find("VICTIM_SECRET"));
+  }
 }
 
 TEST_F(ApiWasmTest, WasmModuleCompilation_MultiThreaded) {

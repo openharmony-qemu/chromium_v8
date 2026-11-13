@@ -1014,14 +1014,12 @@ bool WasmScript::SetBreakPointForFunction(
 
 namespace {
 
-int GetBreakpointPos(Isolate* isolate,
-                     Tagged<Object> break_point_info_or_undef) {
-  if (IsUndefined(break_point_info_or_undef, isolate)) return kMaxInt;
+int GetBreakpointPos(Tagged<Object> break_point_info_or_undef) {
+  if (IsUndefined(break_point_info_or_undef)) return kMaxInt;
   return Cast<BreakPointInfo>(break_point_info_or_undef)->source_position();
 }
 
-int FindBreakpointInfoInsertPos(Isolate* isolate,
-                                DirectHandle<FixedArray> breakpoint_infos,
+int FindBreakpointInfoInsertPos(Tagged<FixedArray> breakpoint_infos,
                                 int position) {
   // Find insert location via binary search, taking care of undefined values on
   // the right. {position} is either {kOnEntryBreakpointPosition} (which is -1),
@@ -1033,15 +1031,45 @@ int FindBreakpointInfoInsertPos(Isolate* isolate,
   while (right - left > 1) {
     int mid = left + (right - left) / 2;
     Tagged<Object> mid_obj = breakpoint_infos->get(mid);
-    if (GetBreakpointPos(isolate, mid_obj) <= position) {
+    if (GetBreakpointPos(mid_obj) <= position) {
       left = mid;
     } else {
       right = mid;
     }
   }
 
-  int left_pos = GetBreakpointPos(isolate, breakpoint_infos->get(left));
+  int left_pos = GetBreakpointPos(breakpoint_infos->get(left));
   return left_pos < position ? left + 1 : left;
+}
+
+bool HasBreakpointAtPosition(Tagged<Script> script, int position) {
+  if (!script->has_wasm_breakpoint_infos()) return false;
+  Tagged<FixedArray> breakpoint_infos = script->wasm_breakpoint_infos();
+  int pos = FindBreakpointInfoInsertPos(breakpoint_infos, position);
+  return pos < breakpoint_infos->length() &&
+         GetBreakpointPos(breakpoint_infos->get(pos)) == position;
+}
+
+bool AnyOtherScriptHasBreakpointAtPosition(Isolate* isolate,
+                                           Tagged<Script> script,
+                                           wasm::NativeModule* native_module,
+                                           int position) {
+  DirectHandle<WeakArrayList> wasm_scripts =
+      isolate->debug()->wasm_scripts_with_break_points();
+  if (wasm_scripts.is_null()) return false;
+  DisallowGarbageCollection no_gc;
+  const int wasm_scripts_len = wasm_scripts->length();
+  for (int i = 0; i < wasm_scripts_len; ++i) {
+    Tagged<HeapObject> raw_script;
+    if (!wasm_scripts->Get(i).GetHeapObject(&raw_script)) continue;
+    Tagged<Script> other_script = Cast<Script>(raw_script);
+    if (other_script == script) continue;
+    if (other_script->wasm_native_module() != native_module) continue;
+    if (HasBreakpointAtPosition(other_script, position)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 }  // namespace
@@ -1055,10 +1083,13 @@ bool WasmScript::ClearBreakPoint(DirectHandle<Script> script, int position,
   DirectHandle<FixedArray> breakpoint_infos(script->wasm_breakpoint_infos(),
                                             isolate);
 
-  int pos = FindBreakpointInfoInsertPos(isolate, breakpoint_infos, position);
+  int pos = FindBreakpointInfoInsertPos(*breakpoint_infos, position);
 
   // Does a BreakPointInfo object already exist for this position?
-  if (pos == breakpoint_infos->length()) return false;
+  if (pos == breakpoint_infos->length() ||
+      GetBreakpointPos(breakpoint_infos->get(pos)) != position) {
+    return false;
+  }
 
   DirectHandle<BreakPointInfo> info(
       Cast<BreakPointInfo>(breakpoint_infos->get(pos)), isolate);
@@ -1076,18 +1107,21 @@ bool WasmScript::ClearBreakPoint(DirectHandle<Script> script, int position,
     breakpoint_infos->set(breakpoint_infos->length() - 1,
                           ReadOnlyRoots{isolate}.undefined_value(),
                           SKIP_WRITE_BARRIER);
-  }
 
-  if (break_point->id() == v8::internal::Debug::kInstrumentationId) {
-    // Special handling for instrumentation breakpoints.
-    SetBreakOnEntryFlag(*script, false);
-  } else {
-    // Remove the breakpoint from DebugInfo and recompile.
-    wasm::NativeModule* native_module = script->wasm_native_module();
-    const wasm::WasmModule* module = native_module->module();
-    int func_index = GetContainingWasmFunction(module, position);
-    native_module->GetDebugInfo()->RemoveBreakpoint(func_index, position,
-                                                    isolate);
+    if (break_point->id() == v8::internal::Debug::kInstrumentationId) {
+      // Special handling for instrumentation breakpoints.
+      SetBreakOnEntryFlag(*script, false);
+    } else {
+      wasm::NativeModule* native_module = script->wasm_native_module();
+      if (!AnyOtherScriptHasBreakpointAtPosition(isolate, *script,
+                                                 native_module, position)) {
+        // Remove the breakpoint from DebugInfo and recompile.
+        const wasm::WasmModule* module = native_module->module();
+        int func_index = GetContainingWasmFunction(module, position);
+        native_module->GetDebugInfo()->RemoveBreakpoint(func_index, position,
+                                                        isolate);
+      }
+    }
   }
 
   return true;
@@ -1141,16 +1175,15 @@ void WasmScript::AddBreakpointToInfo(DirectHandle<Script> script, int position,
     breakpoint_infos =
         isolate->factory()->NewFixedArray(4, AllocationType::kOld);
     script->set_wasm_breakpoint_infos(*breakpoint_infos);
+    isolate->debug()->RecordWasmScriptWithBreakpoints(script);
   }
 
-  int insert_pos =
-      FindBreakpointInfoInsertPos(isolate, breakpoint_infos, position);
+  int insert_pos = FindBreakpointInfoInsertPos(*breakpoint_infos, position);
 
   // If a BreakPointInfo object already exists for this position, add the new
   // breakpoint object and return.
   if (insert_pos < breakpoint_infos->length() &&
-      GetBreakpointPos(isolate, breakpoint_infos->get(insert_pos)) ==
-          position) {
+      GetBreakpointPos(breakpoint_infos->get(insert_pos)) == position) {
     DirectHandle<BreakPointInfo> old_info(
         Cast<BreakPointInfo>(breakpoint_infos->get(insert_pos)), isolate);
     BreakPointInfo::SetBreakPoint(isolate, old_info, break_point);
@@ -1285,8 +1318,7 @@ MaybeDirectHandle<FixedArray> WasmScript::CheckBreakPoints(
 
   DirectHandle<FixedArray> breakpoint_infos(script->wasm_breakpoint_infos(),
                                             isolate);
-  int insert_pos =
-      FindBreakpointInfoInsertPos(isolate, breakpoint_infos, position);
+  int insert_pos = FindBreakpointInfoInsertPos(*breakpoint_infos, position);
   if (insert_pos >= breakpoint_infos->length()) return {};
 
   DirectHandle<Object> maybe_breakpoint_info(breakpoint_infos->get(insert_pos),
