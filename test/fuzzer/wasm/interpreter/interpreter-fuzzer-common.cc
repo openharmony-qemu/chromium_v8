@@ -275,9 +275,11 @@ Handle<JSObject> CreateImportObjectInternal(
         const uint32_t offset = 0;
         const WasmGlobal& global =
             module_object->native_module()->module()->globals[import.index];
+        Managed<NativeModule>::Ptr native_module =
+            module_object->native_module();
         DirectHandle<WasmTrustedInstanceData> trusted_data =
             WasmTrustedInstanceData::New(isolate, module_object,
-                                         module_object->shared_native_module(),
+                                         native_module.as_shared_ptr(),
                                          false);
         MaybeDirectHandle<WasmGlobalObject> maybe_global_obj =
             WasmGlobalObject::New(isolate, trusted_data,

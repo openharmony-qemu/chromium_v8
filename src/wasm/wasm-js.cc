@@ -163,7 +163,7 @@ std::shared_ptr<WasmStreaming> WasmStreaming::Unpack(Isolate* isolate,
   i::HandleScope scope(reinterpret_cast<i::Isolate*>(isolate));
   auto managed =
       i::Cast<i::Managed<WasmStreaming>>(Utils::OpenDirectHandle(*value));
-  return managed->get();
+  return managed->ptr().as_shared_ptr();
 }
 
 class WasmModuleCompilation::Impl {

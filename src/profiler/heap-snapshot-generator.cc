@@ -1047,12 +1047,14 @@ HeapEntry* V8HeapExplorer::AddEntry(Tagged<HeapObject> object) {
       case kWasmManagedDataTag:
         name = "system / Managed<wasm::ManagedData>";
         break;
-      case kWasmNativeModuleTag:
+      case kWasmNativeModuleTag: {
+        DisallowGarbageCollection no_gc;
         size = Cast<Managed<wasm::NativeModule>>(foreign)
-                   ->raw()
+                   ->raw(no_gc)
                    ->EstimateCurrentMemoryConsumption();
         name = "system / Managed<wasm::NativeModule>";
         break;
+      }
 #endif  // V8_ENABLE_WEBASSEMBLY
       case kIcuBreakIteratorTag:
         name = "system / Managed<icu::BreakIterator>";

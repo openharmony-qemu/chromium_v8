@@ -87,12 +87,8 @@ TQ_OBJECT_CONSTRUCTORS_IMPL(WasmTypeInfo)
   }
 
 // WasmModuleObject
-wasm::NativeModule* WasmModuleObject::native_module() const {
-  return managed_native_module()->raw();
-}
-const std::shared_ptr<wasm::NativeModule>&
-WasmModuleObject::shared_native_module() const {
-  return managed_native_module()->get();
+Managed<wasm::NativeModule>::Ptr WasmModuleObject::native_module() {
+  return managed_native_module()->ptr();
 }
 
 // WasmMemoryObject
@@ -290,7 +286,7 @@ bool WasmTrustedInstanceData::has_dispatch_table(uint32_t table_index) {
 }
 
 wasm::NativeModule* WasmTrustedInstanceData::native_module() const {
-  return managed_native_module()->get().get();
+  return managed_native_module()->raw();
 }
 
 Tagged<WasmModuleObject> WasmTrustedInstanceData::module_object() const {

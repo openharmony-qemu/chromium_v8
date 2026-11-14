@@ -1215,7 +1215,7 @@ BUILTIN(CollatorInternalCompare) {
                                      Object::ToString(isolate, y));
 
   // 7. Return CompareStrings(collator, X, Y).
-  icu::Collator* icu_collator = collator->icu_collator()->raw();
+  Managed<icu::Collator>::Ptr icu_collator = collator->icu_collator()->ptr();
   CHECK_NOT_NULL(icu_collator);
   return Smi::FromInt(
       Intl::CompareStrings(isolate, *icu_collator, string_x, string_y));
@@ -1297,10 +1297,13 @@ BUILTIN(SegmentsPrototypeIterator) {
   HandleScope scope(isolate);
   CHECK_RECEIVER(JSSegments, segments, method_name);
 
+  Managed<IcuBreakIteratorWithText>::Ptr iterator_with_text =
+      segments->icu_iterator_with_text()->ptr();
+
   RETURN_RESULT_OR_FAILURE(
       isolate, JSSegmentIterator::Create(
                    isolate, direct_handle(segments->raw_string(), isolate),
-                   *segments->icu_iterator_with_text()->raw()->iterator(),
+                   *iterator_with_text->iterator(),
                    segments->granularity()));
 }
 
