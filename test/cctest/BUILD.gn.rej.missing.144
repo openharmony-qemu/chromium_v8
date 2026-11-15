@@ -1,0 +1,16 @@
+diff --git a/test/cctest/BUILD.gn b/test/cctest/BUILD.gn
+index a4d656459d561f2cce94c5473ca959611c244f92..5fd78b606b65665c996cde2cba573bbe18b2b2e4 100644
+--- a/test/cctest/BUILD.gn
++++ b/test/cctest/BUILD.gn
+@@ -104,10 +104,11 @@ v8_source_set("cctest_sources") {
+     "//arkweb/chromium_ext/v8/dfx/heap_dump/tests/cctest/test-heap-dump-js-objects-core.cc",
+     "//arkweb/chromium_ext/v8/dfx/heap_dump/tests/cctest/test-heap-dump-js-objects-functions-contexts.cc",
+     "//arkweb/chromium_ext/v8/dfx/heap_dump/tests/cctest/test-heap-dump-js-objects-strings.cc",
+     "//arkweb/chromium_ext/v8/dfx/heap_dump/tests/cctest/test-heap-dump-offheap-tables.cc",
+     "//arkweb/chromium_ext/v8/dfx/heap_dump/tests/cctest/test-heap-dump-properties.cc",
++    "//arkweb/chromium_ext/v8/dfx/heap_dump/tests/cctest/test-heap-dump-record-codec.cc",
+     "//arkweb/chromium_ext/v8/dfx/heap_dump/tests/cctest/test-heap-dump-weak-references.cc",
+     "//arkweb/chromium_ext/v8/dfx/heap_dump/tests/cctest/test-heap-dump-dump-categories.cc",
+     "//arkweb/chromium_ext/v8/dfx/heap_dump/tests/cctest/test-heap-dump-extract-references.cc",
+     "//arkweb/chromium_ext/v8/dfx/heap_dump/tests/cctest/test-heap-dump-serializer.cc",
+     "//arkweb/chromium_ext/v8/dfx/heap_dump/tests/cctest/test-heap-dump-visitor-ids.cc",
