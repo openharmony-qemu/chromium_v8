@@ -5,6 +5,7 @@
 #include "src/heap/heap-layout-inl.h"
 #include "src/heap/marking-inl.h"
 #include "src/heap/memory-chunk.h"
+#include "src/heap/mutable-page-metadata-inl.h"
 #include "src/objects/objects-inl.h"
 
 namespace v8::internal {
@@ -18,6 +19,19 @@ bool HeapLayout::InYoungGenerationForStickyMarkbits(const MemoryChunk* chunk,
   CHECK(v8_flags.sticky_mark_bits.value());
   return !chunk->IsOnlyOldOrMajorMarkingOn() &&
          !MarkingBitmap::MarkBitFromAddress(Isolate::Current(),
+                                            object.address())
+              .template Get<AccessMode::ATOMIC>();
+}
+
+// static
+bool TrustedHeapLayout::InYoungGenerationForStickyMarkbits(
+    Tagged<HeapObject> object) {
+  CHECK(v8_flags.sticky_mark_bits.value());
+  Isolate* isolate = Isolate::Current();
+  MutablePageMetadata* page =
+      MutablePageMetadata::FromHeapObject(isolate, object);
+  return !page->IsOnlyOldOrMajorMarkingOn() &&
+         !MarkingBitmap::MarkBitFromAddress(isolate, page->marking_bitmap(),
                                             object.address())
               .template Get<AccessMode::ATOMIC>();
 }

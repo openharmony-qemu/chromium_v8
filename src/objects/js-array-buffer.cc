@@ -5,6 +5,7 @@
 #include "src/objects/js-array-buffer.h"
 
 #include "src/execution/protectors-inl.h"
+#include "src/heap/heap-layout-inl.h"
 #include "src/logging/counters.h"
 #include "src/objects/js-array-buffer-inl.h"
 #include "src/objects/property-descriptor.h"
@@ -266,7 +267,7 @@ ArrayBufferExtension* JSArrayBuffer::CreateExtension(
   // old, so it doesn't matter which list initially holds the extension in this
   // case.
   const auto age =
-      HeapLayout::InYoungGeneration(UncheckedCast<JSArrayBuffer>(*this))
+      TrustedHeapLayout::InYoungGeneration(UncheckedCast<JSArrayBuffer>(*this))
           ? ArrayBufferExtension::Age::kYoung
           : ArrayBufferExtension::Age::kOld;
   ArrayBufferExtension* extension =
