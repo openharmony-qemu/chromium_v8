@@ -506,7 +506,8 @@ void WasmWrapperTSGraphBuilder<Assembler>::BuildWasmToJSWrapper(
     // =======================================================================
     case ImportCallKind::kJSFunction: {
       auto call_descriptor = compiler::Linkage::GetJSCallDescriptor(
-          __ graph_zone(), false, pushed_count + 1, CallDescriptor::kNoFlags);
+          __ graph_zone(), false, pushed_count + 1,
+          JSParameterCount(expected_arity), CallDescriptor::kNoFlags);
       const TSCallDescriptor* ts_call_descriptor = TSCallDescriptor::Create(
           call_descriptor, compiler::CanThrow::kYes,
           compiler::LazyDeoptOnThrow::kNo, __ graph_zone());
