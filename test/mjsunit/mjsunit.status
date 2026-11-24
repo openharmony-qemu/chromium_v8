@@ -277,6 +277,10 @@
 
   # BUG(https://crbug.com/420932895): Very slow in many configurations.
   'random-bit-correlations': [PASS, ['mode == debug or simulator_run', SKIP]],
+
+  # The %GetBytecode/%InstallBytecode testing intrinsics this regression test
+  # relies on are not available on this V8 branch.
+  'maglev/regress-581676353': [SKIP],
 }],  # ALWAYS
 
 ################################################################################
