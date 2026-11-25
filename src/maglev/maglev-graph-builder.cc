@@ -4618,6 +4618,13 @@ void MaglevGraphBuilder::BuildInitializeStore_Tagged(
   }
 
   DCHECK(value->is_tagged());
+  // If the store aborts (bailout) we must not have updated the escape
+  // analysis bookkeeping, so do the store first.
+  if (BuildStoreTaggedField(object, value, desc.offset,
+                            StoreTaggedMode::kInitializing)
+          .IsDoneWithAbort()) {
+    return;
+  }
   if (InlinedAllocation* inlined_value = value->TryCast<InlinedAllocation>()) {
     // Add to the escape set.
     auto escape_deps = graph()->allocations_escape_map().find(object);
@@ -4627,14 +4634,8 @@ void MaglevGraphBuilder::BuildInitializeStore_Tagged(
     auto& elided_map = graph()->allocations_elide_map();
     auto elided_deps = elided_map.try_emplace(inlined_value, zone()).first;
     elided_deps->second.push_back(object);
-    inlined_value->AddNonEscapingUses();
+    AddNonEscapingUses(inlined_value, 1);
   }
-
-  // Since `value` is tagged, BuildStoreTaggedField doesn't need to do
-  // input conversions and won't abort.
-  ReduceResult result = BuildStoreTaggedField(object, value, desc.offset,
-                                              StoreTaggedMode::kInitializing);
-  CHECK(!result.IsDoneWithAbort());
 }
 
 void MaglevGraphBuilder::BuildInitializeStore_TrustedPointer(
