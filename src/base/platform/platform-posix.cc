@@ -1166,7 +1166,7 @@ void OS::VPrintError(const char* format, va_list args) {
 #elif defined(USING_OHOS)
   char buffer[HILOG_MAXSIZE];
   (void)VSNPrintF(buffer, HILOG_MAXSIZE, format, args);
-  HilogPrint(FATAL, "%{public}s", buffer);
+  HilogPrint(LOG_FATAL, "%{public}s", buffer);
 #else
   vfprintf(stderr, format, args);
 #endif
