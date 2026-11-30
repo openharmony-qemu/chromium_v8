@@ -2823,8 +2823,8 @@ MaybeLocal<Module> ScriptCompiler::CompileModule(
 
 #ifdef OHOS_JS_ENGINE
 MaybeLocal<WasmModuleObject> WasmModuleObject::DeserializeOrCompile(
-    Isolate* v8_isolate, MemorySpan<const uint8_t> wire_bytes,
-    MemorySpan<const uint8_t> wasm_cache_data, bool& cacheRejected) {
+    Isolate* v8_isolate, std::span<const uint8_t> wire_bytes,
+    std::span<const uint8_t> wasm_cache_data, bool& cacheRejected) {
 #if V8_ENABLE_WEBASSEMBLY
   i::Isolate* i_isolate = reinterpret_cast<i::Isolate*>(v8_isolate);
   base::OwnedVector<const uint8_t> wire_bytes_copy =
