@@ -4,6 +4,7 @@
 
 #include "src/wasm/wasm-engine.h"
 
+#include <algorithm>
 #include <optional>
 
 #include "src/base/hashing.h"
@@ -232,10 +233,14 @@ class WeakScriptHandle {
  public:
   WeakScriptHandle(DirectHandle<Script> script, Isolate* isolate)
       : script_id_(script->id()), isolate_(isolate) {
-    DCHECK(IsString(script->name()));
-    source_url_ = Cast<String>(script->name())->ToCString();
-    is_default_url_ =
-        std::string_view(source_url_.get()).starts_with("wasm://wasm/");
+    // asm.js modules register the translated JS script here, whose name may
+    // be undefined (upstream dropped asm.js support, hence the extra case).
+    DCHECK(IsString(script->name()) || IsUndefined(script->name()));
+    if (IsString(script->name())) {
+      source_url_ = Cast<String>(script->name())->ToCString();
+      is_default_url_ =
+          std::string_view(source_url_.get()).starts_with("wasm://wasm/");
+    }
     auto global_handle = isolate->global_handles()->Create(*script);
     location_ = std::make_unique<Address*>(global_handle.location());
     GlobalHandles::MakeWeak(location_.get());
@@ -289,6 +294,7 @@ class WeakScriptHandle {
 
   bool MatchesSourceUrl(base::Vector<const char> source_url) const {
     if (source_url.empty()) return is_default_url_;
+    if (!source_url_) return false;
     return base::CStrVector(source_url_.get()) == source_url;
   }
 
@@ -678,12 +684,24 @@ MaybeHandle<AsmWasmData> WasmEngine::SyncCompileTranslatedAsmJs(
     // consistency; it is in particular required for logging lazy-compiled code.
     base::MutexGuard guard(&mutex_);
     DCHECK(isolates_.contains(isolate));
-    auto& scripts = isolates_[isolate]->scripts;
+    std::vector<WeakScriptHandle>& handles =
+        isolates_[isolate]->scripts[native_module.get()];
+    // Drop weak handles whose Script has already been collected. Repeated
+    // asm.js compilation of the same (deduplicated) NativeModule would
+    // otherwise accumulate stale entries indefinitely, and the linear scan
+    // below would degrade to O(n^2) over the process lifetime.
+    std::erase_if(handles, [](const WeakScriptHandle& handle) {
+      return handle.handle().is_null();
+    });
     // If the same asm.js module is instantiated repeatedly, then we
-    // deduplicate the NativeModule, so the script exists already.
-    if (!scripts.contains(native_module.get())) {
-      scripts[native_module.get()].emplace_back(script, isolate);
-    }
+    // deduplicate the NativeModule, so the script might exist already.
+    bool already_registered =
+        std::any_of(handles.begin(), handles.end(),
+                    [&script](const WeakScriptHandle& handle) {
+                      DirectHandle<Script> existing = handle.handle();
+                      return !existing.is_null() && *existing == *script;
+                    });
+    if (!already_registered) handles.emplace_back(script, isolate);
   }
 
   return AsmWasmData::New(isolate, std::move(native_module), uses_bitset);
@@ -1594,7 +1612,9 @@ void WasmEngine::LogOutstandingCodesForIsolate(Isolate* isolate) {
         }
         for (WasmCode* code : code_to_log.code) {
           for (const ScriptData& script : scripts) {
-            code->LogCode(isolate, script.source_url.get(), script.script_id);
+            const char* source_url = script.source_url.get();
+            code->LogCode(isolate, source_url ? source_url : "",
+                          script.script_id);
           }
         }
       }
