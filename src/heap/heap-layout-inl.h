@@ -10,6 +10,7 @@
 
 #include "src/flags/flags.h"
 #include "src/heap/memory-chunk-inl.h"
+#include "src/heap/page-metadata-inl.h"
 #include "src/objects/casting.h"
 #include "src/objects/objects.h"
 #include "src/objects/tagged-impl-inl.h"
@@ -113,6 +114,23 @@ bool TrustedHeapLayout::InTrustedSpace(Tagged<HeapObject> object) {
 // static
 bool TrustedHeapLayout::IsOwnedByAnyHeap(Tagged<HeapObject> object) {
   return MemoryChunk::FromHeapObject(object)->Metadata()->heap();
+}
+
+// static
+bool TrustedHeapLayout::InYoungGeneration(Tagged<HeapObject> object) {
+#ifdef V8_ENABLE_SANDBOX
+  if constexpr (v8_flags.single_generation.value()) {
+    return false;
+  }
+  if constexpr (v8_flags.sticky_mark_bits.value()) {
+    return InYoungGenerationForStickyMarkbits(object);
+  }
+  const AllocationSpace owner_identity =
+      PageMetadata::FromHeapObject(object)->owner_identity();
+  return owner_identity == NEW_SPACE || owner_identity == NEW_LO_SPACE;
+#else
+  return HeapLayout::InYoungGeneration(object);
+#endif  // V8_ENABLE_SANDBOX
 }
 
 }  // namespace v8::internal
