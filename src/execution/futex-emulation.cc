@@ -17,6 +17,7 @@
 #include "src/numbers/conversions.h"
 #include "src/objects/js-array-buffer-inl.h"
 #include "src/objects/js-promise-inl.h"
+#include "src/objects/managed.h"
 #include "src/objects/objects-inl.h"
 #include "src/tasks/cancelable-task.h"
 

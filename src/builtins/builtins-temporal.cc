@@ -113,13 +113,14 @@ namespace internal {
 // name of the getter on the rust side (ideally the same as `field`). cvt is
 // conversion code that converts `value` into the final returned JS Handle (use
 // one of the macros below)
-#define TEMPORAL_GET_RUST(T, rust_field, METHOD, js_field, rust_getter, cvt) \
-  BUILTIN(Temporal##T##Prototype##METHOD) {                                  \
-    HandleScope scope(isolate);                                              \
-    CHECK_RECEIVER(JSTemporal##T, obj,                                       \
-                   "Temporal." #T ".prototype." #js_field);                  \
-    auto value = obj->rust_field()->raw()->rust_getter();                    \
-    cvt                                                                      \
+#define TEMPORAL_GET_RUST(T, METHOD, js_field, rust_getter, cvt) \
+  BUILTIN(Temporal##T##Prototype##METHOD) {                      \
+    HandleScope scope(isolate);                                  \
+    CHECK_RECEIVER(JSTemporal##T, obj,                           \
+                   "Temporal." #T ".prototype." #js_field);      \
+    auto rust = obj->wrapped_rust();                             \
+    auto value = rust->rust_getter();                            \
+    cvt                                                          \
   }
 
 #define CONVERT_INTEGER64 return *isolate->factory()->NewNumberFromInt64(value);
@@ -203,33 +204,33 @@ BUILTIN(TemporalPlainDateConstructor) {
 TEMPORAL_METHOD2(PlainDate, From)
 TEMPORAL_METHOD2(PlainDate, Compare)
 
-TEMPORAL_GET_RUST(PlainDate, date, CalendarId, calendarId,
+TEMPORAL_GET_RUST(PlainDate, CalendarId, calendarId,
                   calendar().identifier, CONVERT_ASCII_STRING)
-TEMPORAL_GET_RUST(PlainDate, date, Era, era, era, CONVERT_NULLABLE_ASCII_STRING)
-TEMPORAL_GET_RUST(PlainDate, date, EraYear, eraYear, era_year,
+TEMPORAL_GET_RUST(PlainDate, Era, era, era, CONVERT_NULLABLE_ASCII_STRING)
+TEMPORAL_GET_RUST(PlainDate, EraYear, eraYear, era_year,
                   CONVERT_NULLABLE_INTEGER)
-TEMPORAL_GET_RUST(PlainDate, date, Year, year, year, CONVERT_INTEGER64)
-TEMPORAL_GET_RUST(PlainDate, date, Month, month, month, CONVERT_SMI)
-TEMPORAL_GET_RUST(PlainDate, date, MonthCode, monthCode, month_code,
+TEMPORAL_GET_RUST(PlainDate, Year, year, year, CONVERT_INTEGER64)
+TEMPORAL_GET_RUST(PlainDate, Month, month, month, CONVERT_SMI)
+TEMPORAL_GET_RUST(PlainDate, MonthCode, monthCode, month_code,
                   CONVERT_ASCII_STRING)
-TEMPORAL_GET_RUST(PlainDate, date, Day, day, day, CONVERT_SMI)
-TEMPORAL_GET_RUST(PlainDate, date, DayOfWeek, dayOfWeek, day_of_week,
+TEMPORAL_GET_RUST(PlainDate, Day, day, day, CONVERT_SMI)
+TEMPORAL_GET_RUST(PlainDate, DayOfWeek, dayOfWeek, day_of_week,
                   CONVERT_SMI)
-TEMPORAL_GET_RUST(PlainDate, date, DayOfYear, dayOfYear, day_of_year,
+TEMPORAL_GET_RUST(PlainDate, DayOfYear, dayOfYear, day_of_year,
                   CONVERT_SMI)
-TEMPORAL_GET_RUST(PlainDate, date, WeekOfYear, weekOfYear, week_of_year,
+TEMPORAL_GET_RUST(PlainDate, WeekOfYear, weekOfYear, week_of_year,
                   CONVERT_NULLABLE_INTEGER)
-TEMPORAL_GET_RUST(PlainDate, date, YearOfWeek, YearOfWeek, year_of_week,
+TEMPORAL_GET_RUST(PlainDate, YearOfWeek, YearOfWeek, year_of_week,
                   CONVERT_NULLABLE_INTEGER)
-TEMPORAL_GET_RUST(PlainDate, date, DaysInWeek, daysInWeek, days_in_week,
+TEMPORAL_GET_RUST(PlainDate, DaysInWeek, daysInWeek, days_in_week,
                   CONVERT_SMI)
-TEMPORAL_GET_RUST(PlainDate, date, DaysInMonth, daysInMonth, days_in_month,
+TEMPORAL_GET_RUST(PlainDate, DaysInMonth, daysInMonth, days_in_month,
                   CONVERT_SMI)
-TEMPORAL_GET_RUST(PlainDate, date, DaysInYear, daysInYear, days_in_year,
+TEMPORAL_GET_RUST(PlainDate, DaysInYear, daysInYear, days_in_year,
                   CONVERT_SMI)
-TEMPORAL_GET_RUST(PlainDate, date, MonthsInYear, monthsInYear, months_in_year,
+TEMPORAL_GET_RUST(PlainDate, MonthsInYear, monthsInYear, months_in_year,
                   CONVERT_SMI)
-TEMPORAL_GET_RUST(PlainDate, date, InLeapYear, inLeapYear, in_leap_year,
+TEMPORAL_GET_RUST(PlainDate, InLeapYear, inLeapYear, in_leap_year,
                   CONVERT_BOOLEAN)
 
 TEMPORAL_PROTOTYPE_METHOD0(PlainDate, ToPlainYearMonth, toPlainYearMonth)
@@ -265,14 +266,14 @@ BUILTIN(TemporalPlainTimeConstructor) {
 TEMPORAL_METHOD2(PlainTime, From)
 TEMPORAL_METHOD2(PlainTime, Compare)
 
-TEMPORAL_GET_RUST(PlainTime, time, Hour, hour, hour, CONVERT_SMI)
-TEMPORAL_GET_RUST(PlainTime, time, Minute, minute, minute, CONVERT_SMI)
-TEMPORAL_GET_RUST(PlainTime, time, Second, second, second, CONVERT_SMI)
-TEMPORAL_GET_RUST(PlainTime, time, Millisecond, millisecond, millisecond,
+TEMPORAL_GET_RUST(PlainTime, Hour, hour, hour, CONVERT_SMI)
+TEMPORAL_GET_RUST(PlainTime, Minute, minute, minute, CONVERT_SMI)
+TEMPORAL_GET_RUST(PlainTime, Second, second, second, CONVERT_SMI)
+TEMPORAL_GET_RUST(PlainTime, Millisecond, millisecond, millisecond,
                   CONVERT_SMI)
-TEMPORAL_GET_RUST(PlainTime, time, Microsecond, microsecond, microsecond,
+TEMPORAL_GET_RUST(PlainTime, Microsecond, microsecond, microsecond,
                   CONVERT_SMI)
-TEMPORAL_GET_RUST(PlainTime, time, Nanosecond, nanosecond, nanosecond,
+TEMPORAL_GET_RUST(PlainTime, Nanosecond, nanosecond, nanosecond,
                   CONVERT_SMI)
 
 TEMPORAL_PROTOTYPE_METHOD1(PlainTime, Add, add)
@@ -308,43 +309,43 @@ BUILTIN(TemporalPlainDateTimeConstructor) {
 TEMPORAL_METHOD2(PlainDateTime, From)
 TEMPORAL_METHOD2(PlainDateTime, Compare)
 
-TEMPORAL_GET_RUST(PlainDateTime, date_time, CalendarId, calendarId,
+TEMPORAL_GET_RUST(PlainDateTime, CalendarId, calendarId,
                   calendar().identifier, CONVERT_ASCII_STRING)
-TEMPORAL_GET_RUST(PlainDateTime, date_time, Year, year, year, CONVERT_INTEGER64)
-TEMPORAL_GET_RUST(PlainDateTime, date_time, Era, era, era,
+TEMPORAL_GET_RUST(PlainDateTime, Year, year, year, CONVERT_INTEGER64)
+TEMPORAL_GET_RUST(PlainDateTime, Era, era, era,
                   CONVERT_NULLABLE_ASCII_STRING)
-TEMPORAL_GET_RUST(PlainDateTime, date_time, EraYear, eraYear, era_year,
+TEMPORAL_GET_RUST(PlainDateTime, EraYear, eraYear, era_year,
                   CONVERT_NULLABLE_INTEGER)
-TEMPORAL_GET_RUST(PlainDateTime, date_time, Month, month, month, CONVERT_SMI)
-TEMPORAL_GET_RUST(PlainDateTime, date_time, MonthCode, monthCode, month_code,
+TEMPORAL_GET_RUST(PlainDateTime, Month, month, month, CONVERT_SMI)
+TEMPORAL_GET_RUST(PlainDateTime, MonthCode, monthCode, month_code,
                   CONVERT_ASCII_STRING)
-TEMPORAL_GET_RUST(PlainDateTime, date_time, Day, day, day, CONVERT_SMI)
-TEMPORAL_GET_RUST(PlainDateTime, date_time, Hour, hour, hour, CONVERT_SMI)
-TEMPORAL_GET_RUST(PlainDateTime, date_time, Minute, minute, minute, CONVERT_SMI)
-TEMPORAL_GET_RUST(PlainDateTime, date_time, Second, second, second, CONVERT_SMI)
-TEMPORAL_GET_RUST(PlainDateTime, date_time, Millisecond, millisecond,
+TEMPORAL_GET_RUST(PlainDateTime, Day, day, day, CONVERT_SMI)
+TEMPORAL_GET_RUST(PlainDateTime, Hour, hour, hour, CONVERT_SMI)
+TEMPORAL_GET_RUST(PlainDateTime, Minute, minute, minute, CONVERT_SMI)
+TEMPORAL_GET_RUST(PlainDateTime, Second, second, second, CONVERT_SMI)
+TEMPORAL_GET_RUST(PlainDateTime, Millisecond, millisecond,
                   millisecond, CONVERT_SMI)
-TEMPORAL_GET_RUST(PlainDateTime, date_time, Microsecond, microsecond,
+TEMPORAL_GET_RUST(PlainDateTime, Microsecond, microsecond,
                   microsecond, CONVERT_SMI)
-TEMPORAL_GET_RUST(PlainDateTime, date_time, Nanosecond, nanosecond, nanosecond,
+TEMPORAL_GET_RUST(PlainDateTime, Nanosecond, nanosecond, nanosecond,
                   CONVERT_SMI)
-TEMPORAL_GET_RUST(PlainDateTime, date_time, DayOfWeek, dayOfWeek, day_of_week,
+TEMPORAL_GET_RUST(PlainDateTime, DayOfWeek, dayOfWeek, day_of_week,
                   CONVERT_SMI)
-TEMPORAL_GET_RUST(PlainDateTime, date_time, DayOfYear, dayOfYear, day_of_year,
+TEMPORAL_GET_RUST(PlainDateTime, DayOfYear, dayOfYear, day_of_year,
                   CONVERT_SMI)
-TEMPORAL_GET_RUST(PlainDateTime, date_time, WeekOfYear, weekOfYear,
+TEMPORAL_GET_RUST(PlainDateTime, WeekOfYear, weekOfYear,
                   week_of_year, CONVERT_NULLABLE_INTEGER)
-TEMPORAL_GET_RUST(PlainDateTime, date_time, YearOfWeek, YearOfWeek,
+TEMPORAL_GET_RUST(PlainDateTime, YearOfWeek, YearOfWeek,
                   year_of_week, CONVERT_NULLABLE_INTEGER)
-TEMPORAL_GET_RUST(PlainDateTime, date_time, DaysInWeek, daysInWeek,
+TEMPORAL_GET_RUST(PlainDateTime, DaysInWeek, daysInWeek,
                   days_in_week, CONVERT_SMI)
-TEMPORAL_GET_RUST(PlainDateTime, date_time, DaysInMonth, daysInMonth,
+TEMPORAL_GET_RUST(PlainDateTime, DaysInMonth, daysInMonth,
                   days_in_month, CONVERT_SMI)
-TEMPORAL_GET_RUST(PlainDateTime, date_time, DaysInYear, daysInYear,
+TEMPORAL_GET_RUST(PlainDateTime, DaysInYear, daysInYear,
                   days_in_year, CONVERT_SMI)
-TEMPORAL_GET_RUST(PlainDateTime, date_time, MonthsInYear, monthsInYear,
+TEMPORAL_GET_RUST(PlainDateTime, MonthsInYear, monthsInYear,
                   months_in_year, CONVERT_SMI)
-TEMPORAL_GET_RUST(PlainDateTime, date_time, InLeapYear, inLeapYear,
+TEMPORAL_GET_RUST(PlainDateTime, InLeapYear, inLeapYear,
                   in_leap_year, CONVERT_BOOLEAN)
 
 
@@ -380,24 +381,24 @@ BUILTIN(TemporalPlainYearMonthConstructor) {
 TEMPORAL_METHOD2(PlainYearMonth, From)
 TEMPORAL_METHOD2(PlainYearMonth, Compare)
 
-TEMPORAL_GET_RUST(PlainYearMonth, year_month, CalendarId, calendarId,
+TEMPORAL_GET_RUST(PlainYearMonth, CalendarId, calendarId,
                   calendar().identifier, CONVERT_ASCII_STRING)
-TEMPORAL_GET_RUST(PlainYearMonth, year_month, Year, year, year,
+TEMPORAL_GET_RUST(PlainYearMonth, Year, year, year,
                   CONVERT_INTEGER64)
-TEMPORAL_GET_RUST(PlainYearMonth, year_month, Era, era, era,
+TEMPORAL_GET_RUST(PlainYearMonth, Era, era, era,
                   CONVERT_NULLABLE_ASCII_STRING)
-TEMPORAL_GET_RUST(PlainYearMonth, year_month, EraYear, eraYear, era_year,
+TEMPORAL_GET_RUST(PlainYearMonth, EraYear, eraYear, era_year,
                   CONVERT_NULLABLE_INTEGER)
-TEMPORAL_GET_RUST(PlainYearMonth, year_month, Month, month, month, CONVERT_SMI)
-TEMPORAL_GET_RUST(PlainYearMonth, year_month, MonthCode, monthCode, month_code,
+TEMPORAL_GET_RUST(PlainYearMonth, Month, month, month, CONVERT_SMI)
+TEMPORAL_GET_RUST(PlainYearMonth, MonthCode, monthCode, month_code,
                   CONVERT_ASCII_STRING)
-TEMPORAL_GET_RUST(PlainYearMonth, year_month, DaysInMonth, daysInMonth,
+TEMPORAL_GET_RUST(PlainYearMonth, DaysInMonth, daysInMonth,
                   days_in_month, CONVERT_SMI)
-TEMPORAL_GET_RUST(PlainYearMonth, year_month, DaysInYear, daysInYear,
+TEMPORAL_GET_RUST(PlainYearMonth, DaysInYear, daysInYear,
                   days_in_year, CONVERT_SMI)
-TEMPORAL_GET_RUST(PlainYearMonth, year_month, MonthsInYear, monthsInYear,
+TEMPORAL_GET_RUST(PlainYearMonth, MonthsInYear, monthsInYear,
                   months_in_year, CONVERT_SMI)
-TEMPORAL_GET_RUST(PlainYearMonth, year_month, InLeapYear, inLeapYear,
+TEMPORAL_GET_RUST(PlainYearMonth, InLeapYear, inLeapYear,
                   in_leap_year, CONVERT_BOOLEAN)
 
 TEMPORAL_PROTOTYPE_METHOD2(PlainYearMonth, With, with)
@@ -426,10 +427,10 @@ BUILTIN(TemporalPlainMonthDayConstructor) {
 
 TEMPORAL_METHOD2(PlainMonthDay, From)
 
-TEMPORAL_GET_RUST(PlainMonthDay, month_day, CalendarId, calendarId,
+TEMPORAL_GET_RUST(PlainMonthDay, CalendarId, calendarId,
                   calendar().identifier, CONVERT_ASCII_STRING)
-TEMPORAL_GET_RUST(PlainMonthDay, month_day, Day, day, day, CONVERT_SMI)
-TEMPORAL_GET_RUST(PlainMonthDay, month_day, MonthCode, monthCode, month_code,
+TEMPORAL_GET_RUST(PlainMonthDay, Day, day, day, CONVERT_SMI)
+TEMPORAL_GET_RUST(PlainMonthDay, MonthCode, monthCode, month_code,
                   CONVERT_ASCII_STRING)
 
 TEMPORAL_PROTOTYPE_METHOD2(PlainMonthDay, With, with)
@@ -455,52 +456,52 @@ BUILTIN(TemporalZonedDateTimeConstructor) {
 TEMPORAL_METHOD2(ZonedDateTime, From)
 TEMPORAL_METHOD2(ZonedDateTime, Compare)
 
-TEMPORAL_GET_RUST(ZonedDateTime, zoned_date_time, CalendarId, calendarId,
+TEMPORAL_GET_RUST(ZonedDateTime, CalendarId, calendarId,
                   calendar().identifier, CONVERT_ASCII_STRING)
 TEMPORAL_PROTOTYPE_METHOD0(ZonedDateTime, TimeZoneId, time_zone)
-TEMPORAL_GET_RUST(ZonedDateTime, zoned_date_time, Year, year, year,
+TEMPORAL_GET_RUST(ZonedDateTime, Year, year, year,
                   CONVERT_INTEGER64)
-TEMPORAL_GET_RUST(ZonedDateTime, zoned_date_time, Era, era, era,
+TEMPORAL_GET_RUST(ZonedDateTime, Era, era, era,
                   CONVERT_NULLABLE_ASCII_STRING)
-TEMPORAL_GET_RUST(ZonedDateTime, zoned_date_time, EraYear, eraYear, era_year,
+TEMPORAL_GET_RUST(ZonedDateTime, EraYear, eraYear, era_year,
                   CONVERT_NULLABLE_INTEGER)
-TEMPORAL_GET_RUST(ZonedDateTime, zoned_date_time, Month, month, month,
+TEMPORAL_GET_RUST(ZonedDateTime, Month, month, month,
                   CONVERT_SMI)
-TEMPORAL_GET_RUST(ZonedDateTime, zoned_date_time, MonthCode, monthCode,
+TEMPORAL_GET_RUST(ZonedDateTime, MonthCode, monthCode,
                   month_code, CONVERT_ASCII_STRING)
-TEMPORAL_GET_RUST(ZonedDateTime, zoned_date_time, Day, day, day, CONVERT_SMI)
-TEMPORAL_GET_RUST(ZonedDateTime, zoned_date_time, Hour, hour, hour, CONVERT_SMI)
-TEMPORAL_GET_RUST(ZonedDateTime, zoned_date_time, Minute, minute, minute,
+TEMPORAL_GET_RUST(ZonedDateTime, Day, day, day, CONVERT_SMI)
+TEMPORAL_GET_RUST(ZonedDateTime, Hour, hour, hour, CONVERT_SMI)
+TEMPORAL_GET_RUST(ZonedDateTime, Minute, minute, minute,
                   CONVERT_SMI)
-TEMPORAL_GET_RUST(ZonedDateTime, zoned_date_time, Second, second, second,
+TEMPORAL_GET_RUST(ZonedDateTime, Second, second, second,
                   CONVERT_SMI)
-TEMPORAL_GET_RUST(ZonedDateTime, zoned_date_time, Millisecond, millisecond,
+TEMPORAL_GET_RUST(ZonedDateTime, Millisecond, millisecond,
                   millisecond, CONVERT_SMI)
-TEMPORAL_GET_RUST(ZonedDateTime, zoned_date_time, Microsecond, microsecond,
+TEMPORAL_GET_RUST(ZonedDateTime, Microsecond, microsecond,
                   microsecond, CONVERT_SMI)
-TEMPORAL_GET_RUST(ZonedDateTime, zoned_date_time, Nanosecond, nanosecond,
+TEMPORAL_GET_RUST(ZonedDateTime, Nanosecond, nanosecond,
                   nanosecond, CONVERT_SMI)
-TEMPORAL_GET_RUST(ZonedDateTime, zoned_date_time, EpochMilliseconds,
+TEMPORAL_GET_RUST(ZonedDateTime, EpochMilliseconds,
                   epochMilliseconds, epoch_milliseconds, CONVERT_DOUBLE)
 TEMPORAL_PROTOTYPE_METHOD0(ZonedDateTime, EpochNanoseconds, nanoseconds)
-TEMPORAL_GET_RUST(ZonedDateTime, zoned_date_time, DayOfWeek, dayOfWeek,
+TEMPORAL_GET_RUST(ZonedDateTime, DayOfWeek, dayOfWeek,
                   day_of_week, CONVERT_SMI)
-TEMPORAL_GET_RUST(ZonedDateTime, zoned_date_time, DayOfYear, dayOfYear,
+TEMPORAL_GET_RUST(ZonedDateTime, DayOfYear, dayOfYear,
                   day_of_year, CONVERT_SMI)
-TEMPORAL_GET_RUST(ZonedDateTime, zoned_date_time, WeekOfYear, weekOfYear,
+TEMPORAL_GET_RUST(ZonedDateTime, WeekOfYear, weekOfYear,
                   week_of_year, CONVERT_NULLABLE_INTEGER)
-TEMPORAL_GET_RUST(ZonedDateTime, zoned_date_time, YearOfWeek, YearOfWeek,
+TEMPORAL_GET_RUST(ZonedDateTime, YearOfWeek, YearOfWeek,
                   year_of_week, CONVERT_NULLABLE_INTEGER)
 TEMPORAL_PROTOTYPE_METHOD0(ZonedDateTime, HoursInDay, hoursInDay)
-TEMPORAL_GET_RUST(ZonedDateTime, zoned_date_time, DaysInWeek, daysInWeek,
+TEMPORAL_GET_RUST(ZonedDateTime, DaysInWeek, daysInWeek,
                   days_in_week, CONVERT_SMI)
-TEMPORAL_GET_RUST(ZonedDateTime, zoned_date_time, DaysInMonth, daysInMonth,
+TEMPORAL_GET_RUST(ZonedDateTime, DaysInMonth, daysInMonth,
                   days_in_month, CONVERT_SMI)
-TEMPORAL_GET_RUST(ZonedDateTime, zoned_date_time, DaysInYear, daysInYear,
+TEMPORAL_GET_RUST(ZonedDateTime, DaysInYear, daysInYear,
                   days_in_year, CONVERT_SMI)
-TEMPORAL_GET_RUST(ZonedDateTime, zoned_date_time, MonthsInYear, monthsInYear,
+TEMPORAL_GET_RUST(ZonedDateTime, MonthsInYear, monthsInYear,
                   months_in_year, CONVERT_SMI)
-TEMPORAL_GET_RUST(ZonedDateTime, zoned_date_time, InLeapYear, inLeapYear,
+TEMPORAL_GET_RUST(ZonedDateTime, InLeapYear, inLeapYear,
                   in_leap_year, CONVERT_BOOLEAN)
 TEMPORAL_PROTOTYPE_METHOD0(ZonedDateTime, OffsetNanoseconds, offsetNanoseconds)
 TEMPORAL_PROTOTYPE_METHOD0(ZonedDateTime, Offset, offset)
@@ -548,24 +549,24 @@ BUILTIN(TemporalDurationConstructor) {
 TEMPORAL_METHOD1(Duration, From)
 TEMPORAL_METHOD3(Duration, Compare)
 
-TEMPORAL_GET_RUST(Duration, duration, Years, years, years, CONVERT_INTEGER64)
-TEMPORAL_GET_RUST(Duration, duration, Months, months, months, CONVERT_INTEGER64)
-TEMPORAL_GET_RUST(Duration, duration, Weeks, weeks, weeks, CONVERT_INTEGER64)
-TEMPORAL_GET_RUST(Duration, duration, Days, days, days, CONVERT_INTEGER64)
-TEMPORAL_GET_RUST(Duration, duration, Hours, hours, hours, CONVERT_INTEGER64)
-TEMPORAL_GET_RUST(Duration, duration, Minutes, minutes, minutes,
+TEMPORAL_GET_RUST(Duration, Years, years, years, CONVERT_INTEGER64)
+TEMPORAL_GET_RUST(Duration, Months, months, months, CONVERT_INTEGER64)
+TEMPORAL_GET_RUST(Duration, Weeks, weeks, weeks, CONVERT_INTEGER64)
+TEMPORAL_GET_RUST(Duration, Days, days, days, CONVERT_INTEGER64)
+TEMPORAL_GET_RUST(Duration, Hours, hours, hours, CONVERT_INTEGER64)
+TEMPORAL_GET_RUST(Duration, Minutes, minutes, minutes,
                   CONVERT_INTEGER64)
-TEMPORAL_GET_RUST(Duration, duration, Seconds, seconds, seconds,
+TEMPORAL_GET_RUST(Duration, Seconds, seconds, seconds,
                   CONVERT_INTEGER64)
-TEMPORAL_GET_RUST(Duration, duration, Milliseconds, milliseconds, milliseconds,
+TEMPORAL_GET_RUST(Duration, Milliseconds, milliseconds, milliseconds,
                   CONVERT_INTEGER64)
 // In theory the Duration may have millisecond values that are out of range for
 // a float (but in range for a BigInt). Spec asks these functions to be
 // converted to a Number so we can just produce Infinity when we are out of
 // range.
-TEMPORAL_GET_RUST(Duration, duration, Microseconds, microseconds, microseconds,
+TEMPORAL_GET_RUST(Duration, Microseconds, microseconds, microseconds,
                   CONVERT_DOUBLE)
-TEMPORAL_GET_RUST(Duration, duration, Nanoseconds, nanoseconds, nanoseconds,
+TEMPORAL_GET_RUST(Duration, Nanoseconds, nanoseconds, nanoseconds,
                   CONVERT_DOUBLE)
 
 TEMPORAL_PROTOTYPE_METHOD0(Duration, Sign, sign)

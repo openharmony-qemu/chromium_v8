@@ -951,13 +951,14 @@ bool WasmScript::SetBreakPoint(DirectHandle<Script> script, int* position,
   DCHECK_NE(kOnEntryBreakpointPosition, *position);
 
   // Find the function for this breakpoint.
-  const wasm::WasmModule* module = script->wasm_native_module()->module();
+  Managed<wasm::NativeModule>::Ptr native_module = script->wasm_native_module();
+  const wasm::WasmModule* module = native_module->module();
   int func_index = GetContainingWasmFunction(module, *position);
   if (func_index < 0) return false;
   const wasm::WasmFunction& func = module->functions[func_index];
   int offset_in_func = *position - func.code.offset();
 
-  int breakable_offset = FindNextBreakablePosition(script->wasm_native_module(),
+  int breakable_offset = FindNextBreakablePosition(native_module.raw(),
                                                    func_index, offset_in_func);
   if (breakable_offset == 0) return false;
   *position = func.code.offset() + breakable_offset;
@@ -983,7 +984,8 @@ bool WasmScript::SetBreakPointOnFirstBreakableForFunction(
   if (func_index < 0) return false;
   int offset_in_func = 0;
 
-  int breakable_offset = FindNextBreakablePosition(script->wasm_native_module(),
+  Managed<wasm::NativeModule>::Ptr native_module = script->wasm_native_module();
+  int breakable_offset = FindNextBreakablePosition(native_module.raw(),
                                                    func_index, offset_in_func);
   if (breakable_offset == 0) return false;
   return WasmScript::SetBreakPointForFunction(script, func_index,
@@ -1000,7 +1002,7 @@ bool WasmScript::SetBreakPointForFunction(
   DCHECK_NE(0, offset);
 
   // Find the function for this breakpoint.
-  wasm::NativeModule* native_module = script->wasm_native_module();
+  Managed<wasm::NativeModule>::Ptr native_module = script->wasm_native_module();
   const wasm::WasmModule* module = native_module->module();
   const wasm::WasmFunction& func = module->functions[func_index];
 
@@ -1064,7 +1066,9 @@ bool AnyOtherScriptHasBreakpointAtPosition(Isolate* isolate,
     if (!wasm_scripts->Get(i).GetHeapObject(&raw_script)) continue;
     Tagged<Script> other_script = Cast<Script>(raw_script);
     if (other_script == script) continue;
-    if (other_script->wasm_native_module() != native_module) continue;
+    Managed<wasm::NativeModule>::Ptr other_native_module =
+        other_script->wasm_native_module();
+    if (other_native_module.raw() != native_module) continue;
     if (HasBreakpointAtPosition(other_script, position)) {
       return true;
     }
@@ -1112,9 +1116,10 @@ bool WasmScript::ClearBreakPoint(DirectHandle<Script> script, int position,
       // Special handling for instrumentation breakpoints.
       SetBreakOnEntryFlag(*script, false);
     } else {
-      wasm::NativeModule* native_module = script->wasm_native_module();
-      if (!AnyOtherScriptHasBreakpointAtPosition(isolate, *script,
-                                                 native_module, position)) {
+      Managed<wasm::NativeModule>::Ptr native_module =
+          script->wasm_native_module();
+      if (!AnyOtherScriptHasBreakpointAtPosition(
+              isolate, *script, native_module.raw(), position)) {
         // Remove the breakpoint from DebugInfo and recompile.
         const wasm::WasmModule* module = native_module->module();
         int func_index = GetContainingWasmFunction(module, position);
@@ -1221,7 +1226,7 @@ void WasmScript::AddBreakpointToInfo(DirectHandle<Script> script, int position,
 
 // static
 bool WasmScript::GetPossibleBreakpoints(
-    wasm::NativeModule* native_module, const v8::debug::Location& start,
+    const wasm::NativeModule* native_module, const v8::debug::Location& start,
     const v8::debug::Location& end,
     std::vector<v8::debug::BreakLocation>* locations) {
   DisallowGarbageCollection no_gc;
