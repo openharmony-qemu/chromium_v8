@@ -4671,7 +4671,16 @@ v8_header_set("v8_internal_headers") {
   }
 
   if (v8_enable_oom_repoter) {
-    sources += [ "//arkweb/chromium_ext/v8/dfx/oom_mojom/v8-oom-reporter.h" ]
+    sources += [
+      "//arkweb/chromium_ext/v8/dfx/oom_mojom/v8-oom-reporter.h",
+    ]
+  }
+  if ((v8_enable_oom_repoter || (is_ohos && v8_component_build)) &&
+      v8_ohos_enable_heapdump && enable_heap_dump) {
+    sources += [
+      "//arkweb/chromium_ext/v8/dfx/oom_dump/v8-oom-dump.h",
+      "//arkweb/chromium_ext/v8/dfx/oom_dump/oom-dump-impl.h",
+    ]
   }
 
   if (v8_ohos_enable_heapdump) {
@@ -6853,6 +6862,11 @@ v8_source_set("v8_base_without_compiler") {
     sources += [
       "//arkweb/chromium_ext/v8/dfx/heap_profiler/heap-profile.h",
       "//arkweb/chromium_ext/v8/dfx/heap_profiler/heap-profile.cc",
+    ]
+  }
+  if ((is_arkweb || (is_ohos && v8_component_build)) && v8_ohos_enable_heapdump &&
+      enable_heap_dump) {
+    sources += [
       "//arkweb/chromium_ext/v8/dfx/heap_profiler/stream-utils.h",
       "//arkweb/chromium_ext/v8/dfx/heap_profiler/stream-utils.cc",
     ]
@@ -6873,6 +6887,12 @@ v8_source_set("v8_base_without_compiler") {
   if (v8_enable_oom_repoter) {
     sources += [
       "//arkweb/chromium_ext/v8/dfx/oom_mojom/v8-oom-reporter.cc",
+    ]
+  }
+  if ((v8_enable_oom_repoter || (is_ohos && v8_component_build)) &&
+      v8_ohos_enable_heapdump && enable_heap_dump) {
+    sources += [
+      "//arkweb/chromium_ext/v8/dfx/oom_dump/oom-dump-impl.cc",
     ]
   }
 }

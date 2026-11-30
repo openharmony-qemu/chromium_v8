@@ -154,6 +154,12 @@
 #ifdef V8_ENABLE_OHOS_OOM_MONITOR
 #include "arkweb/chromium_ext/v8/dfx/oom_mojom/v8-oom-reporter.h"
 #endif
+#if defined(OH_ENABLE_HEAP_DUMP) && defined(USING_OHOS_WEB)
+#include "arkweb/chromium_ext/v8/dfx/oom_dump/oom-dump-impl.h"
+#endif
+#if defined(OH_ENABLE_HEAP_DUMP) && defined(USING_OHOS)
+#include "arkweb/chromium_ext/v8/dfx/oom_dump/v8-oom-dump.h"
+#endif
 
 namespace v8 {
 namespace internal {
@@ -1807,6 +1813,15 @@ void Heap::CollectGarbage(
         gc_callback_flags);
   });
 
+#if defined(OH_ENABLE_HEAP_DUMP) && defined(USING_OHOS_WEB)
+  // OOM heap dump: check usage ratio after every major GC.
+  // MARK_COMPACTOR only: OldGenerationCapacity only changes in major GC.
+  if (collector == GarbageCollector::MARK_COMPACTOR) {
+    dfx::CheckHeapUsageThreshold(reinterpret_cast<v8::Isolate*>(isolate()),
+                                max_old_generation_size());
+  }
+#endif
+
   if (collector == GarbageCollector::MARK_COMPACTOR) {
     if ((gc_callback_flags &
          (kGCCallbackFlagForced | kGCCallbackFlagCollectAllAvailableGarbage))) {
@@ -1863,15 +1878,42 @@ void Heap::InvokeOOMMonitorCallback(const char* location,
 }
 #endif
 
+namespace {
+// TU-local; keep outside macro guards — unguarded call sites below use it.
+constexpr int kEventConfigBufSize = 256;
+}  // namespace
+
+// Hook contract: hooks run on the isolate's call stack and must not (and,
+// due to V8's non-reentrant isolate teardown, cannot) trigger isolate or
+// heap destruction. Hence this Heap remains valid for the rest of the
+// fatal path, including FatalProcessOutOfMemory.
+void Heap::InvokeOOMDumpHooks(char* event_config) {
+#if defined(OH_ENABLE_HEAP_DUMP) && defined(USING_OHOS)
+  if (v8_flags.heap_dump_on_oom) {
+    dfx::DumpHeapAfterOOM(this);
+  }
+
+  if (dfx::OOMDumpCallback dump_cb = dfx::GetOOMDumpCallback()) {
+    dump_cb(reinterpret_cast<v8::Isolate*>(isolate()), event_config, kEventConfigBufSize);
+    event_config[kEventConfigBufSize - 1] = '\0';
+  } else {
+    event_config[0] = '\0';
+  }
+#else
+  // No OOM dump extension in this build: the buffer stays empty.
+  event_config[0] = '\0';
+#endif
+}
+
 #ifdef OHOS_JS_ENGINE
-void Heap::InvokeJSVMOOMCallback(const char* location) {
+void Heap::InvokeJSVMOOMCallback(const char* location, const char* event_config) {
   auto callback = isolate()->oom_behavior_with_isolate();
   if (callback == nullptr) return;
   std::stringstream stream;
   DumpJSONHeapStatistics(stream);
   std::string heap_stat = stream.str();
   callback(reinterpret_cast<v8::Isolate*>(isolate()), location, V8::kHeapOOM,
-           heap_stat.c_str());
+           heap_stat.c_str(), event_config);
 }
 #endif
 
@@ -1882,16 +1924,15 @@ void Heap::CheckHeapLimitReached() {
       if (v8_flags.heap_snapshot_on_oom) {
         heap_profiler()->WriteSnapshotToDiskAfterGC();
       }
-#if defined(OH_ENABLE_HEAP_DUMP) && defined(USING_OHOS)
-      if (v8_flags.heap_dump_on_oom) {
-        dfx::DumpHeapAfterOOM(this);
-      }
-#endif
+      // Filled by the OOM dump hooks with config data from the dump decision
+      // callback, passed on to the OOM error report below.
+      char event_config[kEventConfigBufSize] = {0};
+      InvokeOOMDumpHooks(event_config);
 #ifdef V8_ENABLE_OHOS_OOM_MONITOR
       InvokeOOMMonitorCallback("Reached heap limit", V8::kHeapOOM);
 #endif
 #ifdef OHOS_JS_ENGINE
-      InvokeJSVMOOMCallback("Reached heap limit");
+      InvokeJSVMOOMCallback("Reached heap limit", event_config);
 #endif
       FatalProcessOutOfMemory("Reached heap limit");
     }
@@ -3913,17 +3954,17 @@ void Heap::CheckIneffectiveMarkCompact(size_t old_generation_size,
     if (v8_flags.heap_snapshot_on_oom) {
       heap_profiler()->WriteSnapshotToDiskAfterGC();
     }
-#if defined(OH_ENABLE_HEAP_DUMP) && defined(USING_OHOS)
-    if (v8_flags.heap_dump_on_oom) {
-      dfx::DumpHeapAfterOOM(this);
-    }
-#endif
+    // Filled by the OOM dump hooks with config data from the dump decision
+    // callback, passed on to the OOM error report below.
+    char event_config[kEventConfigBufSize] = {0};
+    InvokeOOMDumpHooks(event_config);
 #ifdef V8_ENABLE_OHOS_OOM_MONITOR
     InvokeOOMMonitorCallback("Ineffective mark-compacts near heap limit",
                              V8::kHeapOOM);
 #endif
 #ifdef OHOS_JS_ENGINE
-    InvokeJSVMOOMCallback("Ineffective mark-compacts near heap limit");
+    InvokeJSVMOOMCallback("Ineffective mark-compacts near heap limit",
+                          event_config);
 #endif
     FatalProcessOutOfMemory("Ineffective mark-compacts near heap limit");
   }
@@ -6742,6 +6783,10 @@ void Heap::TearDown() {
   memory_allocator_.reset();
 
   heap_profiler_.reset();
+
+#if defined(OH_ENABLE_HEAP_DUMP) && defined(USING_OHOS_WEB)
+  dfx::RemoveIsolateThresholdState(reinterpret_cast<v8::Isolate*>(isolate()));
+#endif
 
 #if defined(V8_USE_PERFETTO)
   if (perfetto::Tracing::IsInitialized()) {
