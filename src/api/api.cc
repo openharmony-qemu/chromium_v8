@@ -2827,8 +2827,8 @@ MaybeLocal<WasmModuleObject> WasmModuleObject::DeserializeOrCompile(
     std::span<const uint8_t> wasm_cache_data, bool& cacheRejected) {
 #if V8_ENABLE_WEBASSEMBLY
   i::Isolate* i_isolate = reinterpret_cast<i::Isolate*>(v8_isolate);
-  base::OwnedVector<const uint8_t> wire_bytes_copy =
-      base::OwnedCopyOf(base::Vector<const uint8_t>(wire_bytes.data(), wire_bytes.size()));
+  base::UniqueArray<const uint8_t> wire_bytes_copy =
+      base::UniqueCopyOf(wire_bytes);
   i::MaybeDirectHandle<i::WasmModuleObject> maybe_module =
       i::wasm::DeserializeNativeModule(
           i_isolate,
@@ -2857,7 +2857,7 @@ bool WasmModuleObject::CompileFunction(Isolate* v8_isolate,
 #if V8_ENABLE_WEBASSEMBLY
   i::Isolate* i_isolate = reinterpret_cast<i::Isolate*>(v8_isolate);
   auto module = i::Cast<i::WasmModuleObject>(Utils::OpenDirectHandle(this));
-  auto* native_module = module->native_module();
+  auto native_module = module->native_module();
   uint32_t num_imported_functions = native_module->num_imported_functions();
   uint32_t num_functions = native_module->num_functions();
   // Check function index out of range.
@@ -2878,7 +2878,7 @@ bool WasmModuleObject::CompileFunction(Isolate* v8_isolate,
                 static_cast<uint8_t>(i::wasm::ExecutionTier::kTurbofan));
   auto executionTier =
       static_cast<i::wasm::ExecutionTier>(static_cast<uint8_t>(tier));
-  i::wasm::GetWasmEngine()->CompileFunction(module->native_module(),
+  i::wasm::GetWasmEngine()->CompileFunction(native_module.raw(),
                                             function_index, executionTier);
   if (native_module->compilation_state()->failed()) {
     return false;
