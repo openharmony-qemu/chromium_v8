@@ -490,11 +490,6 @@ Scope* Scope::DeserializeScopeChain(
         outer_scope = zone->New<Scope>(zone, BLOCK_SCOPE, ast_value_factory,
                                        handle(scope_info, isolate));
       }
-#ifdef OHOS_JS_ENGINE
-      if (scope_info->HasNeverHideBaseStdHint()) {
-        outer_scope->set_has_never_hide_base_std_hint();
-      }
-#endif
     } else if (scope_info->is_script_scope()) {
       // If we reach a script scope, it's the outermost scope. Install the
       // scope info of this script context onto the existing script scope to
@@ -537,6 +532,11 @@ Scope* Scope::DeserializeScopeChain(
         // For scope analysis, debug-evaluate is equivalent to a with scope.
         outer_scope = zone->New<Scope>(zone, WITH_SCOPE, ast_value_factory,
                                        handle(scope_info, isolate));
+#ifdef OHOS_JS_ENGINE
+        if (scope_info->HasNeverHideBaseStdHint()) {
+          outer_scope->set_has_never_hide_base_std_hint();
+        }
+#endif
       }
     } else if (scope_info->scope_type() == MODULE_SCOPE) {
       outer_scope = zone->New<ModuleScope>(handle(scope_info, isolate),

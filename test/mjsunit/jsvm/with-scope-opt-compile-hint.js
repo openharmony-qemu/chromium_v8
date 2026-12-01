@@ -2,6 +2,8 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+// Flags: --allow-natives-syntax --lazy
+
 // Test the behavior of a opt compile hint in a with scope for base std object to skip the
 // lookup for with object.
 
@@ -198,3 +200,33 @@
   assertEquals('fake', got);
 })();
 
+(function TestLazyWithAnnotation() {
+  const Array = 'outer Array';
+  let read;
+  with ({Array: 'with Array'}) {
+    //# @optNeverHideBaseStd
+    read = function() { return Array; };
+  }
+  assertTrue(isLazy(read));
+  assertEquals('outer Array', read());
+})();
+
+(function TestLazyWithoutAnnotation() {
+  const Array = 'outer Array';
+  let read;
+  with ({Array: 'with Array'}) {
+    read = function() { return Array; };
+  }
+  assertTrue(isLazy(read));
+  assertEquals('with Array', read());
+})();
+
+(function TestLazyCapturedBlock() {
+  let read;
+  {
+    let value = 'captured block';
+    read = function() { return value; };
+  }
+  assertTrue(isLazy(read));
+  assertEquals('captured block', read());
+})();

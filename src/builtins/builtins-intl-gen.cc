@@ -329,7 +329,7 @@ void IntlBuiltinsAssembler::ToLowerCaseImpl(
             Increment(&var_cursor, kUInt16Size);
           }
         },
-        kUInt16Size, LoopUnrollingMode::kNo, IndexAdvanceMode::kPost);
+        kUInt16Size, kNoLoopUnrolling, IndexAdvanceMode::kPost);
 
     // Return the original string if it remained unchanged in order to preserve
     // e.g. internalization and private symbols (such as the preserved object

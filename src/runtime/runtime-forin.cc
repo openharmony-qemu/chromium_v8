@@ -28,7 +28,7 @@ void MigrateSlowPropertiesIntoEnumCache(Isolate& isolate,
     return;
   }
   Handle<NameDictionary> dictionary(
-      object->property_dictionary(&isolate), &isolate);
+      object->property_dictionary(), &isolate);
   if (dictionary->NumberOfElements() >
       kEnumTimesCacheMaxPropertiesNum) {
     return;

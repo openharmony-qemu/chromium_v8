@@ -28,6 +28,13 @@ bool ScopeInfo::HasSimpleParameters() const {
   return HasSimpleParametersBit::decode(Flags());
 }
 
+#ifdef OHOS_JS_ENGINE
+bool ScopeInfo::HasNeverHideBaseStdHint() const {
+  DCHECK_EQ(scope_type(), WITH_SCOPE);
+  return HasNeverHideBaseStdHintBit::decode(Flags());
+}
+#endif
+
 bool ScopeInfo::HasContextCells() const {
   return HasContextCellsBit::decode(Flags());
 }
