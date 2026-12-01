@@ -93,6 +93,9 @@ V8_OBJECT class ScopeInfo : public HeapObject {
   using IsWrappedFunctionBit = IsHiddenBit::Next<bool, 1>;
   using HasContextCellsBit = IsWrappedFunctionBit::Next<bool, 1>;
   using IsHoistedInContextBit = HasContextCellsBit::Next<bool, 1>;
+#ifdef OHOS_JS_ENGINE
+  using HasNeverHideBaseStdHintBit = IsHoistedInContextBit::Next<bool, 1>;
+#endif
 
   DECL_PRINTER(ScopeInfo)
   DECL_VERIFIER(ScopeInfo)
@@ -177,6 +180,9 @@ V8_OBJECT class ScopeInfo : public HeapObject {
   inline bool HasSimpleParameters() const;
 
   inline bool HasContextCells() const;
+#ifdef OHOS_JS_ENGINE
+  inline bool HasNeverHideBaseStdHint() const;
+#endif
 
   inline bool is_hoisted_in_context() const;
 

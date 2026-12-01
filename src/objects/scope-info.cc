@@ -298,6 +298,10 @@ Handle<ScopeInfo> ScopeInfo::Create(IsolateT* isolate, Zone* zone, Scope* scope,
         IsWrappedFunctionBit::encode(scope->is_wrapped_function()) |
         HasContextCellsBit::encode(scope->has_context_cells()) |
         IsHoistedInContextBit::encode(scope->is_hoisted_in_context());
+#ifdef OHOS_JS_ENGINE
+    flags |= HasNeverHideBaseStdHintBit::encode(
+        scope->is_with_scope() && scope->has_never_hide_base_std_hint());
+#endif
     scope_info->set_flags(flags, kRelaxedStore);
 
     scope_info->set_parameter_count(parameter_count);
