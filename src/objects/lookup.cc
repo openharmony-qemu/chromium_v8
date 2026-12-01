@@ -848,8 +848,12 @@ void LookupIterator::TransitionToAccessorProperty(
   }
 
   DirectHandle<AccessorPair> pair;
-  if (state() == ACCESSOR && IsAccessorPair(*GetAccessors(), isolate_)) {
-    pair = Cast<AccessorPair>(GetAccessors());
+  DirectHandle<Object> accessors;
+  if (state() == ACCESSOR) {
+    accessors = GetAccessors();
+  }
+  if (!accessors.is_null() && IsAccessorPair(*accessors, isolate_)) {
+    pair = Cast<AccessorPair>(accessors);
     // If the component and attributes are identical, nothing has to be done.
     if (pair->Equals(*getter, *setter)) {
       if (property_details().attributes() == attributes) {
@@ -1514,7 +1518,7 @@ bool LookupIterator::LookupCachedProperty(
   }
 
   DCHECK_EQ(state(), LookupIterator::ACCESSOR);
-  DCHECK(IsAccessorPair(*GetAccessors(), isolate_));
+  DCHECK(IsAccessorPair(*accessor_pair, isolate_));
 
   Tagged<Object> getter = accessor_pair->getter();
   std::optional<Tagged<Name>> maybe_name =
