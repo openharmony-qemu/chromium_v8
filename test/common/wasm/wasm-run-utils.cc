@@ -102,10 +102,15 @@ TestingModuleBuilder::TestingModuleBuilder(
                                 WellKnownImport::kUninstantiated);
     ImportCallKind kind = resolved.kind();
     DirectHandle<JSReceiver> callable = resolved.callable();
+    int expected_arity = static_cast<int>(sig->parameter_count());
+    if (kind == ImportCallKind::kJSFunction) {
+      expected_arity = Cast<JSFunction>(callable)
+                           ->shared()
+                           ->internal_formal_parameter_count_without_receiver();
+    }
     std::shared_ptr<wasm::WasmImportWrapperHandle> wrapper_handle =
         GetWasmImportWrapperCache()->GetCompiled(
-            isolate, kind, static_cast<int>(sig->parameter_count()), kNoSuspend,
-            sig);
+            isolate, kind, expected_arity, kNoSuspend, sig);
 
     ImportedFunctionEntry(trusted_instance_data_, maybe_import_index)
         .SetWasmToWrapper(isolate_, callable, std::move(wrapper_handle),
