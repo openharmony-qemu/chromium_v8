@@ -6,6 +6,7 @@
 #define V8_MAGLEV_MAGLEV_REDUCER_H_
 
 #include <algorithm>
+#include <array>
 #include <utility>
 
 #include "src/base/logging.h"
@@ -282,6 +283,10 @@ class MaglevReducer {
                          Args&&... args);
 
   void AddInitializedNodeToGraph(Node* node);
+
+  template <typename NodeT, typename InputsT>
+  ReduceResult ConvertNodeInputs(
+      InputsT raw_inputs, std::array<ValueNode*, NodeT::kInputCount>& inputs);
 
   // TODO(marja): When we have C++26, `inputs` can be std::span<ValueNode*>,
   // since std::intializer_list can be converted to std::span.
