@@ -67,7 +67,8 @@ void AstRawString::Internalize(IsolateT* isolate) {
   } else if (is_one_byte()) {
     OneByteStringKey key(raw_hash_field_, literal_bytes_);
 #ifdef OHOS_JS_ENGINE
-    Handle<String> str = isolate->factory()->InternalizeStringWithKey(&key);
+    Handle<InternalizedString> str =
+        isolate->factory()->InternalizeStringWithKey(&key);
     if (is_base_std_builtin_name(str, isolate->factory())) {
       is_base_std_builtin_name_ = true;
     };
