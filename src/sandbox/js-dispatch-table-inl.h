@@ -24,6 +24,7 @@ namespace internal {
 void JSDispatchEntry::MakeJSDispatchEntry(Address object, Address entrypoint,
                                           uint16_t parameter_count,
                                           bool mark_as_alive) {
+  DCHECK(IsFreelistEntry());
   DCHECK_EQ(object & kHeapObjectTag, 0);
   DCHECK_EQ((((object - kObjectPointerOffset) << kObjectPointerShift) >>
              kObjectPointerShift) +
@@ -37,22 +38,34 @@ void JSDispatchEntry::MakeJSDispatchEntry(Address object, Address entrypoint,
                     (parameter_count & kParameterCountMask);
   DCHECK(!(payload & kMarkingBit));
   if (mark_as_alive) payload |= kMarkingBit;
+  // The parameter count (in encoded_word_ on 64-bit, or parameter_count_ on
+  // 32-bit) must be written before the store to entrypoint_ (on 64-bit) /
+  // next_free_entry_ (on 32-bit) transitions the entry out of the freelist
+  // state. Because that final store uses release ordering (paired with the
+  // acquire load in IsFreelistOrUninitializedEntry()), preceding stores to the
+  // parameter count (even when relaxed) cannot be reordered past it,
+  // preventing concurrent readers in GetParameterCount() from observing a
+  // non-free entry with a stale parameter count.
 #ifdef V8_TARGET_ARCH_32_BIT
   parameter_count_.store(parameter_count, std::memory_order_relaxed);
-  next_free_entry_.store(0, std::memory_order_relaxed);
 #endif
-  entrypoint_.store(entrypoint, std::memory_order_relaxed);
   encoded_word_.store(payload, std::memory_order_release);
-  DCHECK(!IsFreelistEntry());
+#ifdef V8_TARGET_ARCH_32_BIT
+  entrypoint_.store(entrypoint, std::memory_order_relaxed);
+  next_free_entry_.store(0, std::memory_order_release);
+#else
+  entrypoint_.store(entrypoint, std::memory_order_release);
+#endif  // V8_TARGET_ARCH_32_BIT
+  DCHECK(!IsFreelistOrUninitializedEntry());
 }
 
 Address JSDispatchEntry::GetEntrypoint() const {
-  CHECK(!IsFreelistEntry());
+  DCHECK(!IsFreelistOrUninitializedEntry());
   return entrypoint_.load(std::memory_order_relaxed);
 }
 
 Address JSDispatchEntry::GetCodePointer() const {
-  CHECK(!IsFreelistEntry());
+  DCHECK(!IsFreelistOrUninitializedEntry());
   // The pointer tag bit (LSB) of the object pointer is used as marking bit,
   // and so may be 0 or 1 here. As the return value is a tagged pointer, the
   // bit must be 1 when returned, so we need to set it here.
@@ -66,11 +79,12 @@ Tagged<Code> JSDispatchEntry::GetCode() const {
 }
 
 uint16_t JSDispatchEntry::GetParameterCount() const {
-  // Loading a pointer out of a freed entry will always result in an invalid
-  // pointer (e.g. upper bits set or nullptr). However, here we're just loading
-  // an integer (the parameter count), so we probably want to make sure that
-  // we're not getting that from a freed entry.
-  CHECK(!IsFreelistEntry());
+  // Loading a pointer out of a freed or uninitialized entry will always result
+  // in an invalid pointer (e.g. upper bits set or nullptr). However, here
+  // we're just loading an integer (the parameter count), so we must ensure
+  // that we're not getting that from a freed or uninitialized (zero-filled)
+  // entry.
+  CHECK(!IsFreelistOrUninitializedEntry());
 #ifdef V8_TARGET_ARCH_32_BIT
   return parameter_count_.load(std::memory_order_relaxed);
 #else
@@ -229,7 +243,7 @@ void JSDispatchEntry::SetCodeAndEntrypointPointer(Address new_object,
       new_payload = object | marking_bit | parameter_count;
     }
   }
-  DCHECK(!IsFreelistEntry());
+  DCHECK(!IsFreelistOrUninitializedEntry());
 }
 
 void JSDispatchEntry::SetEntrypointPointer(Address new_entrypoint) {
@@ -239,30 +253,71 @@ void JSDispatchEntry::SetEntrypointPointer(Address new_entrypoint) {
 void JSDispatchEntry::MakeFreelistEntry(uint32_t next_entry_index) {
 #ifdef V8_TARGET_ARCH_64_BIT
   Address payload = kFreeEntryTag | next_entry_index;
-  entrypoint_.store(payload, std::memory_order_relaxed);
+  entrypoint_.store(payload, std::memory_order_release);
 #else
   // Store index + 1 such that we can use 0 for non-free entries.
-  next_free_entry_.store(next_entry_index + 1, std::memory_order_relaxed);
+  next_free_entry_.store(next_entry_index + 1, std::memory_order_release);
   entrypoint_.store(kNullAddress, std::memory_order_relaxed);
 #endif
-  encoded_word_.store(kNullAddress, std::memory_order_relaxed);
+  // Set the parameter count to 0xffff (kMaxUInt16 / kParameterCountMask)
+  // rather than 0 (kDontAdaptArgumentsSentinel) while keeping the marking bit
+  // and code pointer bits zeroed. Since 0xffff exceeds Code::kMaxArguments, a
+  // freelist entry never holds a valid parameter count. This prevents two
+  // issues:
+  // 1. Concurrent sweeping in GetParameterCount(): if an entry is swept while
+  //    a background compiler thread is between the
+  //    IsFreelistOrUninitializedEntry() check and the parameter count load in
+  //    GetParameterCount(), or if the relaxed store below is reordered before
+  //    the entrypoint_ store on weak memory models, the reader observes 0xffff
+  //    rather than 0.
+  // 2. Direct parameter count loads in generated code (such as
+  //    LoadParameterCountFromJSDispatchTable), which load the 16-bit parameter
+  //    count directly without checking IsFreelistEntry(), will never match an
+  //    expected parameter count of 0 on a freed entry.
+#ifdef V8_TARGET_ARCH_32_BIT
+  parameter_count_.store(kMaxUInt16, std::memory_order_relaxed);
+#endif
+  encoded_word_.store(kParameterCountMask, std::memory_order_relaxed);
   DCHECK(IsFreelistEntry());
 }
 
+#ifdef V8_TARGET_ARCH_64_BIT
+bool JSDispatchEntry::IsFreelistEntry(Address entrypoint) const {
+  return (entrypoint & kFreeEntryTag) == kFreeEntryTag;
+}
+#endif
+
 bool JSDispatchEntry::IsFreelistEntry() const {
 #ifdef V8_TARGET_ARCH_64_BIT
-  auto entrypoint = entrypoint_.load(std::memory_order_relaxed);
-  return (entrypoint & kFreeEntryTag) == kFreeEntryTag;
+  auto entrypoint = entrypoint_.load(std::memory_order_acquire);
+  return IsFreelistEntry(entrypoint);
 #else
-  return next_free_entry_.load(std::memory_order_relaxed) != 0;
+  return next_free_entry_.load(std::memory_order_acquire) != 0;
+#endif
+}
+
+bool JSDispatchEntry::IsFreelistOrUninitializedEntry() const {
+#ifdef V8_TARGET_ARCH_64_BIT
+  auto entrypoint = entrypoint_.load(std::memory_order_acquire);
+  return entrypoint == kNullAddress || IsFreelistEntry(entrypoint);
+#else
+  return next_free_entry_.load(std::memory_order_acquire) != 0 ||
+         entrypoint_.load(std::memory_order_acquire) == kNullAddress;
 #endif
 }
 
 uint32_t JSDispatchEntry::GetNextFreelistEntryIndex() const {
-  DCHECK(IsFreelistEntry());
 #ifdef V8_TARGET_ARCH_64_BIT
-  return static_cast<uint32_t>(entrypoint_.load(std::memory_order_relaxed));
+  auto entrypoint = entrypoint_.load(std::memory_order_relaxed);
+  // With in-sandbox corruption the entry could get overwritten with an invalid
+  // freelist index, the SBXCHECK ensures that the freelist entry contains the
+  // kFreeEntryTag.
+  SBXCHECK(IsFreelistEntry(entrypoint));
+  uint32_t next_freelist_entry = static_cast<uint32_t>(entrypoint);
+  DCHECK_LT(next_freelist_entry, kMaxJSDispatchEntries);
+  return next_freelist_entry;
 #else
+  DCHECK(IsFreelistEntry());
   return next_free_entry_.load(std::memory_order_relaxed) - 1;
 #endif
 }
