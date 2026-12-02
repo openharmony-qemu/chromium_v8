@@ -255,6 +255,12 @@ class V8_EXPORT_PRIVATE Debug {
   void OnDebugBreak(DirectHandle<FixedArray> break_points_hit,
                     StepAction stepAction,
                     debug::BreakReasons break_reasons = {});
+  // Must only be called for breaks that are caused purely by stepping (i.e.
+  // not by breakpoints, debugger statements, scheduled pauses, asserts, ...)
+  // after stepping was cleared. If the current location is covered by the skip
+  // list of the last StepInto/StepOver, stepping is re-armed and true is
+  // returned. In that case the caller must not pause.
+  bool ContinueSteppingIfSkipped(StepAction last_step_action);
   debug::DebugDelegate::ActionAfterInstrumentation OnInstrumentationBreak();
 
   std::optional<Tagged<Object>> OnThrow(DirectHandle<Object> exception)
@@ -264,7 +270,11 @@ class V8_EXPORT_PRIVATE Debug {
   void OnCompileError(DirectHandle<Script> script);
   void OnAfterCompile(DirectHandle<Script> script);
 
-  void HandleDebugBreak(IgnoreBreakMode ignore_break_mode,
+  // Breaks execution at the current statement if possible, or schedules a break
+  // on function entry / next function call. Returns true if the break was
+  // delivered or scheduled; false if it was dropped (e.g. breaks disabled,
+  // ignore_events, or stack overflow).
+  bool HandleDebugBreak(IgnoreBreakMode ignore_break_mode,
                         debug::BreakReasons break_reasons);
 
   // The break target may not be the top-most frame, since we may be
@@ -551,9 +561,12 @@ class V8_EXPORT_PRIVATE Debug {
   void ClearBreakPoints(Handle<DebugInfo> debug_info);
   // Clear all code from instrumentation.
   void ClearAllBreakPoints();
-  // Instrument a function with one-shots.
+  // Instrument a function with one-shots. Blackboxed functions are ignored.
   void FloodWithOneShot(Handle<SharedFunctionInfo> function,
                         bool returns_only = false);
+  // Same as {FloodWithOneShot}, but also instruments blackboxed functions.
+  void FloodWithOneShotIncludingBlackboxed(Handle<SharedFunctionInfo> function,
+                                           bool returns_only = false);
   // Clear all one-shot instrumentations, but restore break points.
   void ClearOneShot();
 
