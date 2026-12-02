@@ -16364,6 +16364,10 @@ ReduceResult MaglevGraphBuilder::VisitSwitchOnSmiNoFeedback() {
 
   if (offsets.size() == 0) return ReduceResult::Done();
 
+  // Convert the input before constructing BasicBlockRefs, so bailing out does
+  // not leave dangling refs in jump_targets_.
+  ValueNode* case_value = GetInt32(GetAccumulator());
+
   int case_value_base = (*offsets.begin()).case_value;
   BasicBlockRef* targets = zone()->AllocateArray<BasicBlockRef>(offsets.size());
   for (interpreter::JumpTableTargetOffset offset : offsets) {
@@ -16371,7 +16375,6 @@ ReduceResult MaglevGraphBuilder::VisitSwitchOnSmiNoFeedback() {
     new (ref) BasicBlockRef(&jump_targets_[offset.target_offset]);
   }
 
-  ValueNode* case_value = GetAccumulator();
   BasicBlock* block =
       FinishBlock<Switch>({case_value}, case_value_base, targets,
                           offsets.size(), &jump_targets_[next_offset()]);
@@ -16704,18 +16707,20 @@ ReduceResult MaglevGraphBuilder::VisitSwitchOnGeneratorState() {
   MoveNodeBetweenRegisters(iterator_.GetRegisterOperand(0),
                            interpreter::Register::virtual_accumulator());
 
-  // Switch on generator state.
+  // Switch on generator state. Convert the input before constructing
+  // BasicBlockRefs, so bailing out does not leave dangling refs in
+  // jump_targets_.
+  ValueNode* case_value;
+  if (state->is_tagged()) {
+    GET_VALUE_OR_ABORT(case_value, AddNewNode<UnsafeSmiUntag>({state}));
+  } else {
+    case_value = GetInt32(state);
+  }
   int case_value_base = (*offsets.begin()).case_value;
   BasicBlockRef* targets = zone()->AllocateArray<BasicBlockRef>(offsets.size());
   for (interpreter::JumpTableTargetOffset offset : offsets) {
     BasicBlockRef* ref = &targets[offset.case_value - case_value_base];
     new (ref) BasicBlockRef(&jump_targets_[offset.target_offset]);
-  }
-  ValueNode* case_value;
-  if (state->is_tagged()) {
-    GET_VALUE_OR_ABORT(case_value, AddNewNode<UnsafeSmiUntag>({state}));
-  } else {
-    case_value = state;
   }
   BasicBlock* generator_prologue_block = FinishBlock<Switch>(
       {case_value}, case_value_base, targets, offsets.size());
@@ -17154,6 +17159,7 @@ void MaglevGraphBuilder::ProcessMergePointPredecessors(
   }
   BasicBlockRef* old_jump_targets = jump_targets.Reset();
   while (old_jump_targets != nullptr) {
+    SBXCHECK_GE(predecessor_index, 0);
     BasicBlock* predecessor = merge_state.predecessor_at(predecessor_index);
     CHECK(predecessor);
     ControlNode* control = predecessor->control_node();
