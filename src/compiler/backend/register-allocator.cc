@@ -4329,9 +4329,10 @@ void LinearScanAllocator::AllocateBlockedReg(LiveRange* current,
   if (spill_mode == SpillMode::kSpillDeferred) {
     InstructionBlock* deferred_block =
         code()->GetInstructionBlock(current->Start().ToInstructionIndex());
-    new_end =
-        std::min(new_end, LifetimePosition::GapFromInstructionIndex(
-                              LastDeferredInstructionIndex(deferred_block)));
+    new_end = std::min(
+        new_end, LifetimePosition::InstructionFromInstructionIndex(
+                     LastDeferredInstructionIndex(deferred_block))
+                     .NextFullStart());
   }
 
   // We couldn't spill until the next register use. Split before the register
