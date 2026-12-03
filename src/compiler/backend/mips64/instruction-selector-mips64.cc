@@ -2841,6 +2841,11 @@ InstructionSelector::AlignmentRequirements() {
   }
 }
 
+void InstructionSelector::EmitDecompressTaggedValue(OpIndex node,
+                                                    InstructionOperand src_op) {
+  UNREACHABLE();
+}
+
 #undef SIMD_BINOP_LIST
 #undef SIMD_SHIFT_OP_LIST
 #undef SIMD_RELAXED_OP_LIST

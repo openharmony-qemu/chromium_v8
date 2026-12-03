@@ -9,10 +9,12 @@
 
 #include "include/v8-internal.h"
 #include "src/base/iterator.h"
+#include "src/base/small-vector.h"
 #include "src/codegen/interface-descriptors-inl.h"
 #include "src/codegen/machine-type.h"
 #include "src/codegen/tick-counter.h"
 #include "src/common/globals.h"
+#include "src/common/scoped-modification.h"
 #include "src/compiler/backend/instruction-selector-impl.h"
 #include "src/compiler/backend/instruction.h"
 #include "src/compiler/compiler-source-position-table.h"
@@ -71,9 +73,10 @@ InstructionSelector::InstructionSelector(
       schedule_(schedule),
       current_block_(nullptr),
       instructions_(zone),
-      continuation_inputs_(sequence->zone()),
-      continuation_outputs_(sequence->zone()),
-      continuation_temps_(sequence->zone()),
+      continuation_inputs_(zone),
+      continuation_outputs_(zone),
+      continuation_temps_(zone),
+      call_buffer_(zone),
       defined_(static_cast<int>(node_count), zone),
       used_(static_cast<int>(node_count), zone),
       effect_level_(node_count, 0, zone),
@@ -99,6 +102,10 @@ InstructionSelector::InstructionSelector(
       node_count_(node_count),
       phi_states_(zone)
 #endif
+#if V8_ENABLE_WEBASSEMBLY && V8_ENABLE_SANDBOX
+      ,
+      params_to_decompress_(zone)
+#endif
 {
     turboshaft_use_map_.emplace(*schedule_, zone);
     protected_loads_to_remove_.emplace(static_cast<int>(node_count), zone);
@@ -118,7 +125,7 @@ InstructionSelector::InstructionSelector(
 
 std::optional<BailoutReason> InstructionSelector::SelectInstructions() {
   // Mark the inputs of all phis in loop headers as used.
-  ZoneVector<Block*> blocks = rpo_order(schedule());
+  const ZoneVector<Block*>& blocks = rpo_order(schedule());
   for (const Block* block : blocks) {
     if (!IsLoopHeader(block)) continue;
     DCHECK_LE(2u, PredecessorCount(block));
@@ -1165,49 +1172,64 @@ void InstructionSelector::AppendDeoptimizeArguments(
   FrameStateDescriptor* const descriptor = GetFrameStateDescriptor(frame_state);
   int const state_id = sequence()->AddDeoptimizationEntry(
       descriptor, kind, reason, node_id, feedback);
+  args->reserve(args->size() + 1 + descriptor->GetTotalSize());
   args->push_back(g.TempImmediate(state_id));
-  StateObjectDeduplicator deduplicator(instruction_zone());
+  StateObjectDeduplicator deduplicator(zone());
   AddInputsToFrameStateDescriptor(descriptor, frame_state, &g, &deduplicator,
                                   args, FrameStateInputKind::kAny,
                                   instruction_zone());
 }
 
-// An internal helper class for generating the operands to calls.
-// TODO(bmeurer): Get rid of the CallBuffer business and make
-// InstructionSelector::VisitCall platform independent instead.
-struct CallBuffer {
-  CallBuffer(Zone* zone, const CallDescriptor* call_descriptor,
-             FrameStateDescriptor* frame_state)
-      : descriptor(call_descriptor),
-        frame_state_descriptor(frame_state),
-        output_nodes(zone),
-        outputs(zone),
-        instruction_args(zone),
-        pushed_nodes(zone) {
-    output_nodes.reserve(call_descriptor->ReturnCount());
-    outputs.reserve(call_descriptor->ReturnCount());
-    pushed_nodes.reserve(input_count());
-    instruction_args.reserve(input_count() + frame_state_value_count());
+InstructionSelector::CallBuffer::CallBuffer(Zone* zone)
+    : output_nodes(zone),
+      outputs(zone),
+      instruction_args(zone),
+      pushed_nodes(zone)
+#if V8_ENABLE_WEBASSEMBLY && V8_ENABLE_SANDBOX
+      ,
+      outputs_to_decompress(zone)
+#endif
+{
+}
+
+void InstructionSelector::CallBuffer::InitializeFor(
+    const CallDescriptor* call_descriptor, FrameStateDescriptor* frame_state,
+    bool is_tail_call) {
+  // Keep in sync with all fields of CallBuffer so newly added fields are not
+  // left stale across calls.
+#if V8_ENABLE_WEBASSEMBLY && V8_ENABLE_SANDBOX
+  static_assert(sizeof(CallBuffer) ==
+                sizeof(descriptor) + sizeof(frame_state_descriptor) +
+                    sizeof(output_nodes) + sizeof(outputs) +
+                    sizeof(instruction_args) + sizeof(pushed_nodes) +
+                    sizeof(outputs_to_decompress));
+#else
+  static_assert(sizeof(CallBuffer) ==
+                sizeof(descriptor) + sizeof(frame_state_descriptor) +
+                    sizeof(output_nodes) + sizeof(outputs) +
+                    sizeof(instruction_args) + sizeof(pushed_nodes));
+#endif
+  descriptor = call_descriptor;
+  frame_state_descriptor = frame_state;
+  output_nodes.clear();
+  outputs.clear();
+  instruction_args.clear();
+  pushed_nodes.clear();
+#if V8_ENABLE_WEBASSEMBLY && V8_ENABLE_SANDBOX
+  outputs_to_decompress.clear();
+#endif
+  output_nodes.reserve(call_descriptor->ReturnCount());
+  outputs.reserve(call_descriptor->ReturnCount());
+  if (!is_tail_call) {
+    pushed_nodes.reserve(call_descriptor->ParameterSlotCount());
   }
-
-  const CallDescriptor* descriptor;
-  FrameStateDescriptor* frame_state_descriptor;
-  ZoneVector<PushParameter> output_nodes;
-  InstructionOperandVector outputs;
-  InstructionOperandVector instruction_args;
-  ZoneVector<PushParameter> pushed_nodes;
-
-  size_t input_count() const { return descriptor->InputCount(); }
-
-  size_t frame_state_count() const { return descriptor->FrameStateCount(); }
-
-  size_t frame_state_value_count() const {
-    return (frame_state_descriptor == nullptr)
-               ? 0
-               : (frame_state_descriptor->GetTotalSize() +
-                  1);  // Include deopt id.
-  }
-};
+  // Reserve a small slack for extra call operands appended after
+  // InitializeCallBuffer (e.g., signature hash, tag/param count, exception
+  // handler, C-call or tail-call metadata).
+  constexpr size_t kExtraCallArgsReserveHint = 4;
+  instruction_args.reserve(input_count() + frame_state_value_count() +
+                           kExtraCallArgsReserveHint);
+}
 
 // TODO(bmeurer): Get rid of the CallBuffer business and make
 // InstructionSelector::VisitCall platform independent instead.
@@ -1263,12 +1285,57 @@ void InstructionSelector::InitializeCallBuffer(
         MachineRepresentation rep = location.GetType().representation();
 
         OpIndex output = buffer->output_nodes[i].node;
+#if V8_ENABLE_WEBASSEMBLY && V8_ENABLE_SANDBOX
+        bool is_wasm_tagged_return = false;
+        if (!is_tail_call && buffer->descriptor->IsAnyWasmFunctionCall() &&
+            location.GetType() == MachineType::AnyTagged() && output.valid()) {
+          RegisterRepresentation out_rep;
+          if (buffer->output_nodes.size() == 1) {
+            for (OpIndex call_use : turboshaft_uses(output)) {
+              if (const DidntThrowOp* didnt_throw =
+                      this->Get(call_use).TryCast<DidntThrowOp>()) {
+                if (IsReallyUsed(call_use)) {
+                  is_wasm_tagged_return = true;
+                  out_rep = didnt_throw->outputs_rep()[0];
+                }
+                break;
+              }
+            }
+          } else if (IsReallyUsed(output)) {
+            is_wasm_tagged_return = true;
+            out_rep = Cast<ProjectionOp>(output).rep;
+          }
+          if (is_wasm_tagged_return) {
+            if (out_rep == RegisterRepresentation::Compressed()) {
+              rep = MachineRepresentation::kCompressed;
+            } else {
+              DCHECK_EQ(out_rep, RegisterRepresentation::Tagged());
+            }
+          }
+        }
+#endif  // V8_ENABLE_WEBASSEMBLY && V8_ENABLE_SANDBOX
+
         InstructionOperand op = !output.valid()
                                     ? g.TempLocation(location)
                                     : g.DefineAsLocation(output, location);
         MarkAsRepresentation(rep, op);
 
         if (!UnallocatedOperand::cast(op).HasFixedSlotPolicy()) {
+#if V8_ENABLE_WEBASSEMBLY && V8_ENABLE_SANDBOX
+          if (is_wasm_tagged_return) {
+            InstructionOperand temp_op = g.TempLocation(location);
+            MarkAsRepresentation(location.GetType().representation(), temp_op);
+            buffer->outputs.push_back(temp_op);
+            InstructionOperand use_op =
+                location.IsRegister()
+                    ? g.UseRegisterForVreg(
+                          UnallocatedOperand::cast(temp_op).virtual_register())
+                    : temp_op;
+            buffer->outputs_to_decompress.push_back({use_op, output});
+            buffer->output_nodes[i].node = {};
+            continue;
+          }
+#endif  // V8_ENABLE_WEBASSEMBLY && V8_ENABLE_SANDBOX
           buffer->outputs.push_back(op);
           buffer->output_nodes[i].node = {};
         }
@@ -1387,7 +1454,7 @@ void InstructionSelector::InitializeCallBuffer(
         node.id(), FeedbackSource());
     buffer->instruction_args.push_back(g.TempImmediate(state_id));
 
-    StateObjectDeduplicator deduplicator(instruction_zone());
+    StateObjectDeduplicator deduplicator(zone());
 
     frame_state_entries =
         1 + AddInputsToFrameStateDescriptor(
@@ -1651,6 +1718,40 @@ void InstructionSelector::VisitBlock(const Block* block) {
     }
   }
 
+#if V8_ENABLE_WEBASSEMBLY && V8_ENABLE_SANDBOX
+  if (!params_to_decompress_.empty()) {
+    DCHECK_NE(param_instructions_start_, -1);
+    OperandGenerator g(this);
+    base::SmallVector<std::pair<OpIndex, InstructionOperand>, 8> decompress_ops;
+    decompress_ops.reserve(params_to_decompress_.size());
+    for (auto [node, index] : params_to_decompress_) {
+      LinkageLocation location = linkage()->GetParameterLocation(index);
+      InstructionOperand temp_op = g.TempLocation(location);
+      Emit(kArchNop, temp_op);
+      InstructionOperand use_op =
+          location.IsRegister()
+              ? g.UseRegisterForVreg(
+                    UnallocatedOperand::cast(temp_op).virtual_register())
+              : temp_op;
+      decompress_ops.push_back({node, use_op});
+    }
+    int nop_instructions_end = current_num_instructions();
+    for (auto [node, use_op] : decompress_ops) {
+      EmitDecompressTaggedValue(node, use_op);
+    }
+    // `instructions_` is stored in reverse execution order (higher indices are
+    // executed earlier in the block). Rotate so that all `kArchNop` parameter
+    // definitions are at the highest indices (executed first on function
+    // entry), followed by all `EmitDecompressTaggedValue` instructions, before
+    // any physical parameter register can be reused as an output.
+    std::rotate(instructions_.begin() + param_instructions_start_,
+                instructions_.begin() + nop_instructions_end,
+                instructions_.end());
+    params_to_decompress_.clear();
+  }
+  param_instructions_start_ = -1;
+#endif  // V8_ENABLE_WEBASSEMBLY && V8_ENABLE_SANDBOX
+
   // We're done with the block.
   InstructionBlock* instruction_block =
       sequence()->InstructionBlockAt(this->rpo_number(block));
@@ -1856,25 +1957,24 @@ void InstructionSelector::EmitTableSwitch(
   OperandGenerator g(this);
   size_t input_count = 2 + sw.value_range();
   DCHECK_LE(sw.value_range(), std::numeric_limits<size_t>::max() - 2);
-  auto* inputs =
-      zone()->template AllocateArray<InstructionOperand>(input_count);
-  inputs[0] = index_operand;
   InstructionOperand default_operand = g.Label(sw.default_branch());
-  std::fill(&inputs[1], &inputs[input_count], default_operand);
-  for (const CaseInfo& c : sw.CasesUnsorted()) {
+  base::SmallVector<InstructionOperand, 16> inputs(input_count,
+                                                   default_operand);
+  inputs[0] = index_operand;
+  for (const SwitchOp::Case& c : sw.CasesUnsorted()) {
     size_t value = c.value - sw.min_value();
     DCHECK_LE(0u, value);
     DCHECK_LT(value + 2, input_count);
-    inputs[value + 2] = g.Label(c.branch);
-    MarkAsTableSwitchTarget(c.branch);
+    inputs[value + 2] = g.Label(c.destination);
+    MarkAsTableSwitchTarget(c.destination);
   }
   // If the default operand still exists in the cases, to fill gaps, then we
   // need to mark the default block as table switch target.
-  if (std::find(&inputs[2], &inputs[input_count], default_operand) !=
-      &inputs[input_count]) {
+  if (std::find(inputs.begin() + 2, inputs.end(), default_operand) !=
+      inputs.end()) {
     MarkAsTableSwitchTarget(sw.default_branch());
   }
-  Emit(kArchTableSwitch, 0, nullptr, input_count, inputs, 0, nullptr);
+  Emit(kArchTableSwitch, 0, nullptr, input_count, inputs.data(), 0, nullptr);
 }
 
 void InstructionSelector::EmitBinarySearchSwitch(
@@ -1882,17 +1982,26 @@ void InstructionSelector::EmitBinarySearchSwitch(
   OperandGenerator g(this);
   size_t input_count = 2 + sw.case_count() * 2;
   DCHECK_LE(sw.case_count(), (std::numeric_limits<size_t>::max() - 2) / 2);
-  auto* inputs =
-      zone()->template AllocateArray<InstructionOperand>(input_count);
+  base::SmallVector<InstructionOperand, 34> inputs;
+  inputs.resize_no_init(input_count);
   inputs[0] = value_operand;
   inputs[1] = g.Label(sw.default_branch());
-  std::vector<CaseInfo> cases = sw.CasesSortedByValue();
-  for (size_t index = 0; index < cases.size(); ++index) {
-    const CaseInfo& c = cases[index];
-    inputs[index * 2 + 2 + 0] = g.TempImmediate(c.value);
-    inputs[index * 2 + 2 + 1] = g.Label(c.branch);
+  base::Vector<const SwitchOp::Case> cases = sw.CasesUnsorted();
+  base::SmallVector<SwitchOp::Case, 16> sorted_cases;
+  if (!std::is_sorted(cases.begin(), cases.end(),
+                      [](const SwitchOp::Case& a, const SwitchOp::Case& b) {
+                        return a.value < b.value;
+                      })) {
+    sorted_cases = sw.CasesSortedByValue();
+    cases = base::VectorOf(sorted_cases);
   }
-  Emit(kArchBinarySearchSwitch, 0, nullptr, input_count, inputs, 0, nullptr);
+  for (size_t index = 0; index < cases.size(); ++index) {
+    const SwitchOp::Case& c = cases[index];
+    inputs[index * 2 + 2 + 0] = g.TempImmediate(c.value);
+    inputs[index * 2 + 2 + 1] = g.Label(c.destination);
+  }
+  Emit(kArchBinarySearchSwitch, 0, nullptr, input_count, inputs.data(), 0,
+       nullptr);
 }
 
 bool InstructionSelector::CanEmitIdentityForTaggedBitcast(OpIndex node) {
@@ -2129,9 +2238,31 @@ void InstructionSelector::VisitParameter(OpIndex node) {
   const int index = parameter.parameter_index;
   OperandGenerator g(this);
 
+#if V8_ENABLE_WEBASSEMBLY && V8_ENABLE_SANDBOX
+  if (param_instructions_start_ == -1) {
+    // ParameterOps are only present at the beginning of the entry block (and
+    // thus visited last during the reverse iteration in `VisitBlock`).
+    DCHECK_EQ(current_block_->index().id(), 0);
+    param_instructions_start_ = static_cast<int>(instructions_.size());
+  }
+#endif  // V8_ENABLE_WEBASSEMBLY && V8_ENABLE_SANDBOX
+
   if (linkage()->GetParameterLocation(index).IsNullRegister()) {
     EmitMoveParamToFPR(node, index);
   } else {
+#if V8_ENABLE_WEBASSEMBLY && V8_ENABLE_SANDBOX
+    // Parameter 0 is the Wasm instance data (or import data) in trusted space,
+    // which uses a different cage base and must not be decompressed.
+    const CallDescriptor* incoming = linkage()->GetIncomingDescriptor();
+    if ((incoming->IsAnyWasmFunctionCall() || incoming->IsWasmImportWrapper() ||
+         incoming->IsWasmCapiFunction()) &&
+        index > 0 &&
+        (parameter.rep == RegisterRepresentation::Tagged() ||
+         parameter.rep == RegisterRepresentation::Compressed())) {
+      params_to_decompress_.push_back({node, index});
+      return;
+    }
+#endif  // V8_ENABLE_WEBASSEMBLY && V8_ENABLE_SANDBOX
     InstructionOperand op =
         linkage()->ParameterHasSecondaryLocation(index)
             ? g.DefineAsDualLocation(
@@ -2339,7 +2470,13 @@ void InstructionSelector::VisitCall(
         GetFrameStateDescriptor(call_op.frame_state().value());
   }
 
-  CallBuffer buffer(zone(), call_descriptor, frame_state_descriptor);
+#ifdef DEBUG
+  DCHECK(!call_buffer_in_use_);
+  ScopedModification<bool> call_buffer_in_use(&call_buffer_in_use_, true);
+#endif
+  call_buffer_.InitializeFor(call_descriptor, frame_state_descriptor,
+                             /*is_tail_call=*/false);
+  CallBuffer& buffer = call_buffer_;
   CallDescriptor::Flags flags = call_descriptor->flags();
 
   // Compute InstructionOperands for inputs and outputs.
@@ -2357,8 +2494,6 @@ void InstructionSelector::VisitCall(
 
   EmitPrepareArguments(&buffer.pushed_nodes, call_descriptor, node);
   UpdateMaxPushedArgumentCount(buffer.pushed_nodes.size());
-
-  InstructionOperandVector temps(zone());
 
 #if V8_ENABLE_WEBASSEMBLY
   if (call_descriptor->IsIndirectWasmFunctionCall()) {
@@ -2464,6 +2599,13 @@ void InstructionSelector::VisitCall(
   if (instruction_selection_failed()) return;
   call_instr->MarkAsCall();
 
+#if V8_ENABLE_WEBASSEMBLY && V8_ENABLE_SANDBOX
+  for (const CallBuffer::DecompressOutput& decompress :
+       buffer.outputs_to_decompress) {
+    EmitDecompressTaggedValue(decompress.node, decompress.src_op);
+  }
+#endif  // V8_ENABLE_WEBASSEMBLY && V8_ENABLE_SANDBOX
+
   EmitPrepareResults(&(buffer.output_nodes), call_descriptor, node);
 
   if (call_descriptor->NeedsCallerSavedRegisters()) {
@@ -2481,7 +2623,12 @@ void InstructionSelector::VisitTailCall(OpIndex node) {
   auto callee = call_op.descriptor->descriptor;
   DCHECK(caller->CanTailCall(callee));
   const int stack_param_delta = callee->GetStackParameterDelta(caller);
-  CallBuffer buffer(zone(), callee, nullptr);
+#ifdef DEBUG
+  DCHECK(!call_buffer_in_use_);
+  ScopedModification<bool> call_buffer_in_use(&call_buffer_in_use_, true);
+#endif
+  call_buffer_.InitializeFor(callee, nullptr, /*is_tail_call=*/true);
+  CallBuffer& buffer = call_buffer_;
 
   // Compute InstructionOperands for inputs and outputs.
   CallBufferFlags flags(kCallCodeImmediate | kCallTail);
@@ -2499,7 +2646,6 @@ void InstructionSelector::VisitTailCall(OpIndex node) {
 
   // Select the appropriate opcode based on the call type.
   InstructionCode opcode;
-  InstructionOperandVector temps(zone());
   switch (callee->kind()) {
     case CallDescriptor::kCallCodeObject:
       opcode = kArchTailCallCodeObject;
@@ -2552,8 +2698,7 @@ void InstructionSelector::VisitTailCall(OpIndex node) {
 
   // Emit the tailcall instruction.
   Emit(opcode, 0, nullptr, buffer.instruction_args.size(),
-       &buffer.instruction_args.front(), temps.size(),
-       temps.empty() ? nullptr : &temps.front());
+       &buffer.instruction_args.front());
 }
 
 void InstructionSelector::VisitGoto(Block* target) {
@@ -2572,8 +2717,8 @@ void InstructionSelector::VisitReturn(OpIndex node) {
                         : (1 + static_cast<int>(ret.return_values().size()));
   DCHECK_GE(input_count, 1);
 
-  auto value_locations =
-      zone()->template AllocateArray<InstructionOperand>(input_count);
+  base::SmallVector<InstructionOperand, 8> value_locations;
+  value_locations.resize_no_init(input_count);
   const Operation& pop_count = schedule()->Get(ret.pop_count());
   if (pop_count.Is<Opmask::kWord32Constant>() ||
       pop_count.Is<Opmask::kWord64Constant>()) {
@@ -2592,7 +2737,7 @@ void InstructionSelector::VisitReturn(OpIndex node) {
         g.UseLocation(ret.return_values()[return_value_idx], loc);
     return_value_idx++;
   }
-  Emit(kArchRet, 0, nullptr, input_count, value_locations);
+  Emit(kArchRet, 0, nullptr, input_count, value_locations.data());
 }
 
 void InstructionSelector::VisitBranch(OpIndex branch_node, Block* tbranch,
@@ -2747,9 +2892,11 @@ void InstructionSelector::VisitDeoptimize(DeoptimizeReason reason,
                                           uint32_t node_id,
                                           FeedbackSource const& feedback,
                                           OpIndex frame_state) {
-  InstructionOperandVector args(instruction_zone());
-  AppendDeoptimizeArguments(&args, reason, node_id, feedback, frame_state);
-  Emit(kArchDeoptimize, 0, nullptr, args.size(), &args.front(), 0, nullptr);
+  continuation_inputs_.clear();
+  AppendDeoptimizeArguments(&continuation_inputs_, reason, node_id, feedback,
+                            frame_state);
+  Emit(kArchDeoptimize, 0, nullptr, continuation_inputs_.size(),
+       continuation_inputs_.data(), 0, nullptr);
 }
 
 void InstructionSelector::VisitDebugBreak(OpIndex node) {
@@ -2852,14 +2999,11 @@ void InstructionSelector::VisitControl(const Block* block) {
       int32_t min_value = std::numeric_limits<int32_t>::max();
       int32_t max_value = std::numeric_limits<int32_t>::min();
 
-      ZoneVector<CaseInfo> cases(swtch.cases.size(), zone());
-      for (size_t i = 0; i < swtch.cases.size(); ++i) {
-        const SwitchOp::Case& c = swtch.cases[i];
-        cases[i] = CaseInfo{c.value, 0, c.destination};
+      for (const SwitchOp::Case& c : swtch.cases) {
         if (min_value > c.value) min_value = c.value;
         if (max_value < c.value) max_value = c.value;
       }
-      SwitchInfo sw(std::move(cases), min_value, max_value, swtch.default_case);
+      SwitchInfo sw(swtch.cases, min_value, max_value, swtch.default_case);
       return VisitSwitch(node, sw);
     }
     case Opcode::kCheckException: {
@@ -2909,7 +3053,13 @@ void InstructionSelector::VisitNode(OpIndex node) {
       DCHECK_EQ(this->rpo_number(this->block(schedule(), node)).ToInt(), 0);
       MachineType type =
           linkage()->GetParameterType(op.Cast<ParameterOp>().parameter_index);
-      MarkAsRepresentation(type.representation(), node);
+      MachineRepresentation rep = type.representation();
+#if V8_ENABLE_WEBASSEMBLY && V8_ENABLE_SANDBOX
+      if (op.Cast<ParameterOp>().rep == RegisterRepresentation::Compressed()) {
+        rep = MachineRepresentation::kCompressed;
+      }
+#endif  // V8_ENABLE_WEBASSEMBLY && V8_ENABLE_SANDBOX
+      MarkAsRepresentation(rep, node);
       return VisitParameter(node);
     }
     case Opcode::kChange: {
@@ -4132,7 +4282,7 @@ bool InstructionSelector::ZeroExtendsWord32ToWord64(OpIndex node,
 void InstructionSelector::MarkNodeAsNotZeroExtended(OpIndex node) {
   if (phi_states_[node.id()] == Upper32BitsState::kMayBeNonZero) return;
   phi_states_[node.id()] = Upper32BitsState::kMayBeNonZero;
-  ZoneVector<OpIndex> worklist(zone_);
+  base::SmallVector<OpIndex, 16> worklist;
   worklist.push_back(node);
   while (!worklist.empty()) {
     node = worklist.back();

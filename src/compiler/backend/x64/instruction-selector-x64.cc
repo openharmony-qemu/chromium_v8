@@ -3085,6 +3085,18 @@ void InstructionSelector::VisitFloat64Ieee754Unop(OpIndex node,
 
 void InstructionSelector::EmitMoveParamToFPR(OpIndex node, int index) {}
 
+void InstructionSelector::EmitDecompressTaggedValue(OpIndex node,
+                                                    InstructionOperand src_op) {
+  X64OperandGenerator g(this);
+  InstructionOperand result_op = g.DefineAsRegister(node);
+  MachineRepresentation rep =
+      sequence()->GetRepresentation(GetVirtualRegister(node));
+  DCHECK(IsAnyTagged(rep) || IsAnyCompressed(rep));
+  InstructionCode opcode =
+      IsAnyCompressed(rep) ? kX64Movl : kX64MovqDecompressTagged;
+  Emit(opcode, 1, &result_op, 1, &src_op);
+}
+
 void InstructionSelector::EmitMoveFPRToParam(InstructionOperand* op,
                                              LinkageLocation location) {}
 
@@ -3161,10 +3173,21 @@ void InstructionSelector::EmitPrepareResults(
       } else if (output.location.GetType() == MachineType::Simd128()) {
         MarkAsSimd128(output.node);
       }
-      InstructionOperand result = g.DefineAsRegister(output.node);
       int offset = call_descriptor->GetOffsetToReturns();
       int reverse_slot = -output.location.GetLocation() - offset;
       InstructionOperand slot = g.UseImmediate(reverse_slot);
+#if V8_ENABLE_WEBASSEMBLY && V8_ENABLE_SANDBOX
+      if (call_descriptor->IsAnyWasmFunctionCall() &&
+          output.location.GetType() == MachineType::AnyTagged() &&
+          IsReallyUsed(output.node)) {
+        InstructionOperand temp = g.TempRegister();
+        MarkAsRepresentation(MachineRepresentation::kTagged, temp);
+        Emit(kX64Peek, 1, &temp, 1, &slot);
+        EmitDecompressTaggedValue(output.node, temp);
+        continue;
+      }
+#endif  // V8_ENABLE_WEBASSEMBLY && V8_ENABLE_SANDBOX
+      InstructionOperand result = g.DefineAsRegister(output.node);
       Emit(kX64Peek, 1, &result, 1, &slot);
     }
   }

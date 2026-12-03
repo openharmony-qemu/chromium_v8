@@ -729,6 +729,17 @@ void InstructionSelector::EmitPrepareResults(
       }
       int offset = call_descriptor->GetOffsetToReturns();
       int reverse_slot = -output.location.GetLocation() - offset;
+#if V8_ENABLE_WEBASSEMBLY && V8_ENABLE_SANDBOX
+      if (call_descriptor->IsAnyWasmFunctionCall() &&
+          output.location.GetType() == MachineType::AnyTagged() &&
+          IsReallyUsed(output.node)) {
+        InstructionOperand temp = g.TempRegister();
+        MarkAsRepresentation(MachineRepresentation::kTagged, temp);
+        Emit(kRiscvPeek, temp, g.UseImmediate(reverse_slot));
+        EmitDecompressTaggedValue(output.node, temp);
+        continue;
+      }
+#endif  // V8_ENABLE_WEBASSEMBLY && V8_ENABLE_SANDBOX
       Emit(kRiscvPeek, g.DefineAsRegister(output.node),
            g.UseImmediate(reverse_slot));
     }
@@ -1742,6 +1753,28 @@ void InstructionSelector::AddOutputToSelectContinuation(OperandGenerator* g,
                                                         int first_input_index,
                                                         OpIndex node) {
   UNREACHABLE();
+}
+
+void InstructionSelector::EmitDecompressTaggedValue(OpIndex node,
+                                                    InstructionOperand src_op) {
+#if V8_ENABLE_WEBASSEMBLY && V8_ENABLE_SANDBOX
+  RiscvOperandGenerator g(this);
+  InstructionOperand result_op = g.DefineAsRegister(node);
+  MachineRepresentation rep =
+      sequence()->GetRepresentation(GetVirtualRegister(node));
+  DCHECK(IsAnyTagged(rep) || IsAnyCompressed(rep));
+  InstructionCode opcode = kRiscvLoadDecompressTagged;
+  if (IsAnyCompressed(rep)) {
+    // Compressed values in a stack slot can be loaded with a zero-extending
+    // 32-bit load; in a register they must be zero-extended explicitly.
+    opcode = UnallocatedOperand::cast(src_op).HasFixedSlotPolicy()
+                 ? kRiscvLwu
+                 : kRiscvZeroExtendWord;
+  }
+  Emit(opcode, 1, &result_op, 1, &src_op);
+#else
+  UNREACHABLE();
+#endif  // V8_ENABLE_WEBASSEMBLY && V8_ENABLE_SANDBOX
 }
 
 #if V8_ENABLE_WEBASSEMBLY
