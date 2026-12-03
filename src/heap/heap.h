@@ -1170,7 +1170,6 @@ class Heap final {
 
   // Used for query incremental marking status in generated code.
   uint8_t* IsMarkingFlagAddress();
-  uint8_t* IsMinorMarkingFlagAddress();
 
   void ClearRecordedSlotRange(Address start, Address end);
   static int InsertIntoRememberedSetFromCode(MutablePageMetadata* chunk,
@@ -2266,8 +2265,10 @@ class Heap final {
 
   bool IsStressingScavenge();
 
+  void SetMarkingFlag(IsolateMarkingFlag flag, bool value);
   void SetIsMarkingFlag(bool value);
   void SetIsMinorMarkingFlag(bool value);
+  void SetIsSharedMarkingFlag(bool value);
 
   size_t PromotedSinceLastGC() {
     size_t old_generation_size = OldGenerationSizeOfObjects();

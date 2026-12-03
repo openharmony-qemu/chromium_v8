@@ -114,28 +114,32 @@ ArrayBufferExtension* JSArrayBuffer::extension() const {
 #endif  // V8_COMPRESS_POINTERS
 }
 
-void JSArrayBuffer::set_extension(ArrayBufferExtension* extension) {
+template <typename IsolateT>
+void JSArrayBuffer::set_extension(IsolateT* isolate,
+                                  ArrayBufferExtension* extension) {
 #if V8_COMPRESS_POINTERS
   // TODO(saelo): if we ever use the external pointer table for all external
   // pointer fields in the no-sandbox-ptr-compression config, replace this code
   // here and above with the respective external pointer accessors.
-  IsolateForPointerCompression isolate = Isolate::Current();
+  IsolateForPointerCompression isolate_for_compression(isolate);
   const ExternalPointerTag tag = kArrayBufferExtensionTag;
   Address value = reinterpret_cast<Address>(extension);
-  ExternalPointerTable& table = isolate.GetExternalPointerTableFor(tag);
+  ExternalPointerTable& table =
+      isolate_for_compression.GetExternalPointerTableFor(tag);
 
   // Always allocate a fresh entry instead of reusing the handle stored in the
   // object: that handle may have been corrupted, and reusing it would then
   // overwrite the external pointer of a different object.
   // We need Release semantics here, see above.
   ExternalPointerHandle handle = table.AllocateAndInitializeEntry(
-      isolate.GetExternalPointerTableSpaceFor(tag, address()), value, tag);
+      isolate_for_compression.GetExternalPointerTableSpaceFor(tag, address()),
+      value, tag);
   base::AsAtomic32::Release_Store(extension_handle_location(), handle);
-  EXTERNAL_POINTER_WRITE_BARRIER(*this, kExtensionOffset, tag, handle);
+  EXTERNAL_POINTER_WRITE_BARRIER(isolate, *this, kExtensionOffset, tag, handle);
 #else
   base::AsAtomicPointer::Release_Store(extension_location(), extension);
 #endif  // V8_COMPRESS_POINTERS
-  WriteBarrier::ForArrayBufferExtension(*this, extension);
+  WriteBarrier::ForArrayBufferExtension(isolate, *this, extension);
 }
 
 ArrayBufferExtension* JSArrayBuffer::extract_extension(

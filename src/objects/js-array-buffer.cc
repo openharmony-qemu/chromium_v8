@@ -272,7 +272,7 @@ ArrayBufferExtension* JSArrayBuffer::CreateExtension(
           : ArrayBufferExtension::Age::kOld;
   ArrayBufferExtension* extension =
       new ArrayBufferExtension(std::move(backing_store), age);
-  set_extension(extension);
+  set_extension(isolate, extension);
   isolate->heap()->AppendArrayBufferExtension(extension);
   return extension;
 }
