@@ -523,6 +523,14 @@ DEF_HEAP_OBJECT_PREDICATE(HeapObject, IsThinString) {
   return StringShape(Cast<String>(obj)->map()).IsThin();
 }
 
+// Concurrent-safe variant: the map is loaded with an acquire load. When a
+// string turns thin, the actual pointer is written first and the map is
+// switched with a release store, so an acquire load guarantees that reading
+// ThinString::actual() afterwards is safe.
+V8_INLINE bool IsThinString(Tagged<HeapObject> obj, AcquireLoadTag) {
+  return InstanceTypeChecker::IsThinString(obj->map(kAcquireLoad));
+}
+
 DEF_HEAP_OBJECT_PREDICATE(HeapObject, IsSlicedString) {
   if (!IsString(obj, cage_base)) return false;
   return StringShape(Cast<String>(obj)->map()).IsSliced();
@@ -1052,20 +1060,22 @@ void HeapObject::InitExternalPointerField(size_t offset,
                                           IsolateForSandbox isolate,
                                           Address value,
                                           WriteBarrierMode mode) {
-  i::InitExternalPointerField<tag>(address(), field_address(offset), isolate,
-                                   value);
+  ExternalPointerHandle handle = i::InitExternalPointerField<tag>(
+      address(), field_address(offset), isolate, value);
   CONDITIONAL_EXTERNAL_POINTER_WRITE_BARRIER(*this, static_cast<int>(offset),
-                                             tag, mode);
+                                             tag, handle, mode);
+  USE(handle);
 }
 
 void HeapObject::InitExternalPointerField(size_t offset,
                                           IsolateForSandbox isolate,
                                           ExternalPointerTag tag, Address value,
                                           WriteBarrierMode mode) {
-  i::InitExternalPointerField(address(), field_address(offset), isolate, tag,
-                              value);
+  ExternalPointerHandle handle = i::InitExternalPointerField(
+      address(), field_address(offset), isolate, tag, value);
   CONDITIONAL_EXTERNAL_POINTER_WRITE_BARRIER(*this, static_cast<int>(offset),
-                                             tag, mode);
+                                             tag, handle, mode);
+  USE(handle);
 }
 
 template <ExternalPointerTagRange tag_range>
@@ -1152,7 +1162,8 @@ void HeapObject::WriteLazilyInitializedExternalPointerField(
     base::AsAtomic32::Release_Store(location, handle);
     // In this case, we're adding a reference from an existing object to a new
     // table entry, so we always require a write barrier.
-    EXTERNAL_POINTER_WRITE_BARRIER(*this, static_cast<int>(offset), tag);
+    EXTERNAL_POINTER_WRITE_BARRIER(*this, static_cast<int>(offset), tag,
+                                   handle);
   } else {
     table.Set(handle, value, tag);
   }

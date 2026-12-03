@@ -286,6 +286,14 @@ void LateLoadEliminationAnalyzer::ProcessBlock(const Block& block,
 
         break;
     }
+    if (op.Effects().can_allocate && v8_flags.turbolev) {
+      // String maps can be invalidated by the GC. Unfortunately, there is no
+      // way to know if a particular load at offset 0 loads a string map or not.
+      // So, to be safe, we invalidate every load at offset 0 whenever we see an
+      // allocation.
+      memory_.InvalidatePotentialLoadedStringMaps();
+      WipeAllMaps();
+    }
   }
 
   FinishBlock(&block);
@@ -429,9 +437,13 @@ void LateLoadEliminationAnalyzer::ProcessStore(OpIndex op_idx,
     // TODO(dmercadier): do this only if `value` is a Constant with kind
     // kHeapObject, since all map stores should store a known constant maps.
     TRACE(">> Wiping all maps\n");
-    for (auto it : object_maps_) {
-      object_maps_.Set(it.second, MapMaskAndOr{});
-    }
+    WipeAllMaps();
+  }
+}
+
+void LateLoadEliminationAnalyzer::WipeAllMaps() {
+  for (auto it : object_maps_) {
+    object_maps_.Set(it.second, MapMaskAndOr{});
   }
 }
 
@@ -474,26 +486,14 @@ void LateLoadEliminationAnalyzer::ProcessCall(OpIndex op_idx,
   // Some builtins do not create aliases and do not invalidate existing
   // memory, and some even return fresh objects. For such cases, we don't
   // invalidate the state, and record the non-alias if any.
-  if (!op.Effects().can_write()) {
-    TRACE(">> Call doesn't write, skipping");
-    return;
-  }
-
   auto builtin_id = TryGetBuiltinId(callee.TryCast<ConstantOp>(), broker_);
 
   if (builtin_id) {
     switch (*builtin_id) {
       // TODO(dmercadier): extend this list.
-      case Builtin::kCopyFastSmiOrObjectElements:
-        // This function just replaces the Elements array of an object.
-        // It doesn't invalidate any alias or any other memory than this
-        // Elements array.
-        TRACE(
-            ">> Call is CopyFastSmiOrObjectElements, invalidating only "
-            "Elements for "
-            << op.arguments()[0]);
-        memory_.Invalidate(op.arguments()[0], OpIndex::Invalid(),
-                           JSObject::kElementsOffset);
+      case Builtin::kCreateShallowObjectLiteral:
+        // This builtin creates a fresh non-aliasing object.
+        non_aliasing_objects_.Set(op_idx, true);
         return;
       default:
         break;
@@ -504,15 +504,14 @@ void LateLoadEliminationAnalyzer::ProcessCall(OpIndex op_idx,
   // memory.
   InvalidateAllNonAliasingInputs(op);
 
-  if (builtin_id) {
-    switch (*builtin_id) {
-      case Builtin::kCreateShallowObjectLiteral:
-        // This builtin creates a fresh non-aliasing object.
-        non_aliasing_objects_.Set(op_idx, true);
-        break;
-      default:
-        break;
-    }
+  // Keep in mind that "can_write" really means "can write to already allocated
+  // memory" and excludes writes to memory that the call itself allocates.
+  // Hence, InvalidateAllNonAliasingInputs must be called before this can_write
+  // bailout, to account for the fact that some builtins may create fresh
+  // objects that copy their inputs, thus creating aliases.
+  if (!op.Effects().can_write()) {
+    TRACE(">> Call doesn't write, skipping");
+    return;
   }
 
   // The call could modify arbitrary memory, so we invalidate every

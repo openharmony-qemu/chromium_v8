@@ -135,6 +135,13 @@ WasmOrphanedGlobalHandle* WasmEngine::NewOrphanedGlobalHandle(
   return orphan;
 }
 
+void WasmEngine::DestroyOrphanedGlobalHandle(WasmOrphanedGlobalHandle* that) {
+  // Acquire the lock because updating the linked list must not happen
+  // concurrently with {NewOrphanedGlobalHandle} inserting a node.
+  base::MutexGuard guard(&mutex_);
+  WasmOrphanedGlobalHandle::Destroy(that);
+}
+
 // static
 void WasmEngine::FreeAllOrphanedGlobalHandles(WasmOrphanedGlobalHandle* start) {
   // This is meant to be called from ~Isolate, so we no longer care about
@@ -212,7 +219,7 @@ class ClearWeakScriptHandleTask : public CancelableTask {
   // it might well be too late to do that safely).
 
   void RunInternal() override {
-    WasmOrphanedGlobalHandle::Destroy(handle_);
+    GetWasmEngine()->DestroyOrphanedGlobalHandle(handle_);
     handle_ = nullptr;
   }
 
@@ -1054,10 +1061,17 @@ DirectHandle<Script> CreateWasmScript(
 }
 }  // namespace
 
-DirectHandle<WasmModuleObject> WasmEngine::ImportNativeModule(
+MaybeDirectHandle<WasmModuleObject> WasmEngine::ImportNativeModule(
     Isolate* isolate, std::shared_ptr<NativeModule> shared_native_module,
     base::Vector<const char> source_url) {
   NativeModule* native_module = shared_native_module.get();
+  // We might want to silently recompile on flags mismatch; for now we at least
+  // block the import.
+  if (isolate->flush_denormals() !=
+      native_module->compile_imports().contains(
+          CompileTimeImport::kDisableDenormalFloats)) {
+    return {};
+  }
   ModuleWireBytes wire_bytes(native_module->wire_bytes());
   DirectHandle<Script> script =
       GetOrCreateScript(isolate, shared_native_module, source_url);

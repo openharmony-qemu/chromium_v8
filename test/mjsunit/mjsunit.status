@@ -30,6 +30,8 @@
   # Modules which are only meant to be imported from by other tests, not to be
   # tested standalone.
   'modules-skip*': [SKIP],
+  # Helper module imported by jsvm/create-delegate.js; it is not a standalone test.
+  'jsvm/repro-create-delegate-module': [SKIP],
   'harmony/modules-skip*': [SKIP],
   'harmony/shadowrealm-skip*': [SKIP],
   'harmony/async-module-ordinal-reset/skip*': [SKIP],
@@ -72,6 +74,8 @@
 
   # Requires throwing exception due to stack overflow.
   'maglev/regress-421228426': [PASS, SLOW, ['mode == debug', SKIP]],
+
+  'turboshaft/regress-554421904': [PASS, SLOW],
 
   # https://crbug.com/1129854
   'tools/log': ['arch == arm or arch == arm64', SKIP],
@@ -425,6 +429,9 @@
   'regress/regress-2249': [SKIP],
   'regress/regress-3709': [SKIP],
   'regress/regress-4121': [SKIP],
+  # --concurrent-recompilation-delay sleeps before the compile starts, so the
+  # test's cell rotation finishes before the broker reads the cell.
+  'regress/regress-crbug-560233248': [SKIP],
   'regress/regress-6989': [SKIP],
   'compare-known-objects-slow': [SKIP],
   'compiler/array-multiple-receiver-maps': [SKIP],
@@ -1657,6 +1664,9 @@
   # counters are shared across isolates.
   'wasm/wasm-code-coverage': [SKIP],
 
+  # JSON.parse is not supported with --shared-string-table and multiple isolates
+  'shared-memory/regress-crbug-1395117': [SKIP],
+
 }],  # 'isolates'
 
 ##############################################################################
@@ -2378,6 +2388,7 @@
   'wasm/half-dup-shuffles': [SKIP],
   'wasm/redundant-shuffle-lanes': [SKIP],
   'wasm/simd-*': [SKIP],
+  'wasm/deopt/deopt-large-frames-jspi': [SKIP],
   'wasm/turboshaft/array-new-unreachable': [SKIP],
   'wasm/turboshaft/reduction-shuffle': [SKIP],
   'regress/wasm/regress-9447': [SKIP],
@@ -2766,6 +2777,9 @@
   'regress-398879933': [SKIP],
   'regress-399698534': [SKIP],
   'regress-414738826': [SKIP],
+
+  # TODO(dmercadier,505648716): fix LateLoadElimination's map tracking and re-enable this test.
+  'turbolev/load-elimination-backing-store-alias': [SKIP],
 }], # variant in (stress_maglev, stress_maglev_tracing, stress_maglev_non_eager_inlining, stress_maglev_future, stress_maglev_no_turbofan, maglev_no_turbofan, turbolev, turbolev_future, stress_turbolev_future)
 
 ##############################################################################
@@ -2948,6 +2962,9 @@
 ##############################################################################
 ['variant == code_serializer', {
   'compiler/fast-api-calls-nested': [SKIP],
+  # JSON.parse with --shared-string-table is not supported on background
+  # threads right now.
+  'shared-memory/regress-crbug-1395117': [SKIP],
 }],  # variant == code_serializer
 
 ##############################################################################

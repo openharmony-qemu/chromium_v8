@@ -115,6 +115,10 @@ void ExposedTrustedObject::InitDontPublish(LocalIsolate* isolate) {
 #endif
 }
 
+void ExposedTrustedObject::Publish(Isolate* isolate) {
+  this->Publish(IsolateForSandbox(isolate));
+}
+
 void ExposedTrustedObject::Publish(IsolateForSandbox isolate) {
 #ifdef V8_ENABLE_SANDBOX
   DCHECK(!IsPublished(isolate));
@@ -129,6 +133,23 @@ void ExposedTrustedObject::Publish(IsolateForSandbox isolate) {
       ACQUIRE_READ_UINT32_FIELD(*this, kSelfIndirectPointerOffset);
   TrustedPointerTable& table = isolate.GetTrustedPointerTableFor(tag);
   return table.Publish(handle, tag);
+#endif
+}
+
+void ExposedTrustedObject::Unpublish(IsolateForSandbox isolate) {
+#ifdef V8_ENABLE_SANDBOX
+  DCHECK(!IsPublished(isolate));
+  // Currently only non-shared objects can be unpublished. We could change that
+  // in the future, which would probably require a new shared+unpublished tag.
+  DCHECK(!HeapLayout::InAnySharedSpace(*this));
+
+  InstanceType instance_type = map()->instance_type();
+  IndirectPointerTag tag =
+      IndirectPointerTagFromInstanceType(instance_type, false);
+  IndirectPointerHandle handle =
+      ACQUIRE_READ_UINT32_FIELD(*this, kSelfIndirectPointerOffset);
+  TrustedPointerTable& table = isolate.GetTrustedPointerTableFor(tag);
+  return table.Unpublish(handle);
 #endif
 }
 

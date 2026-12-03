@@ -483,6 +483,12 @@ class FeedbackVector
   static_assert(kHeaderSize % kObjectAlignment == 0,
                 "Header must be padded for alignment");
 
+  // Bounds check for the variable-length slots tail (fix for 556715288).
+  // Shadow method: hides the Torque-generated SizeFor below (shadowing is
+  // intentional; all qualified call sites dispatch to this checked version).
+  static const int kMaxLength;
+  static constexpr int SizeFor(int length);
+
   class BodyDescriptor;
 
   static constexpr int OffsetOfElementAt(int index) {
@@ -513,6 +519,15 @@ class FeedbackVector
   // Don't expose the raw feedback slot getter/setter.
   using TorqueGeneratedFeedbackVector::raw_feedback_slots;
 };
+
+inline constexpr int FeedbackVector::kMaxLength =
+    (kMaxInt - kHeaderSize) / kTaggedSize;
+
+constexpr int FeedbackVector::SizeFor(int length) {
+  CHECK_GE(length, 0);
+  CHECK_LE(length, kMaxLength);
+  return kHeaderSize + length * kTaggedSize;
+}
 
 class V8_EXPORT_PRIVATE FeedbackVectorSpec {
  public:

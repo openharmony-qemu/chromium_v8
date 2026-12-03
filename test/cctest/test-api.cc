@@ -44,8 +44,10 @@
 #include "include/cppgc/allocation.h"
 #include "include/cppgc/persistent.h"
 #include "include/v8-cpp-heap-external.h"
+#include "include/v8-data.h"
 #include "include/v8-date.h"
 #include "include/v8-extension.h"
+#include "include/v8-external.h"
 #include "include/v8-fast-api-calls.h"
 #include "include/v8-function.h"
 #include "include/v8-initialization.h"
@@ -20901,10 +20903,12 @@ static void MicrotaskTwo(const v8::FunctionCallbackInfo<Value>& info) {
 
 void* g_passed_to_three = nullptr;
 
-static void MicrotaskThree(void* data) {
-  g_passed_to_three = data;
+static void MicrotaskThree(v8::Local<v8::Data> data) {
+  g_passed_to_three =
+      data->IsValue() && data.As<v8::Value>()->IsExternal()
+          ? data.As<v8::External>()->Value(v8::kExternalPointerTypeTagDefault)
+          : nullptr;
 }
-
 
 TEST(EnqueueMicrotask) {
   LocalContext env;
@@ -20942,7 +20946,7 @@ TEST(EnqueueMicrotask) {
   CHECK_EQ(2, CompileRun("ext2Calls")->Int32Value(env.local()).FromJust());
 
   g_passed_to_three = nullptr;
-  env.isolate()->EnqueueMicrotask(MicrotaskThree);
+  env.isolate()->EnqueueMicrotask(MicrotaskThree, v8::Undefined(env.isolate()));
   CompileRun("1+1;");
   CHECK(!g_passed_to_three);
   CHECK_EQ(2, CompileRun("ext1Calls")->Int32Value(env.local()).FromJust());
@@ -20951,7 +20955,9 @@ TEST(EnqueueMicrotask) {
   int dummy;
   env.isolate()->EnqueueMicrotask(
       Function::New(env.local(), MicrotaskOne).ToLocalChecked());
-  env.isolate()->EnqueueMicrotask(MicrotaskThree, &dummy);
+  env.isolate()->EnqueueMicrotask(
+      MicrotaskThree, v8::External::New(env.isolate(), &dummy,
+                                        v8::kExternalPointerTypeTagDefault));
   env.isolate()->EnqueueMicrotask(
       Function::New(env.local(), MicrotaskTwo).ToLocalChecked());
   CompileRun("1+1;");
@@ -21020,13 +21026,13 @@ TEST(RunMicrotasksIgnoresThrownExceptions) {
            CompileRun("exception2Calls")->Int32Value(env.local()).FromJust());
 }
 
-static void ThrowExceptionMicrotask(void* data) {
+static void ThrowExceptionMicrotask(v8::Local<v8::Data> data) {
   CcTest::isolate()->ThrowException(v8_str("exception"));
 }
 
 int microtask_callback_count = 0;
 
-static void IncrementCounterMicrotask(void* data) {
+static void IncrementCounterMicrotask(v8::Local<v8::Data> data) {
   microtask_callback_count++;
 }
 
@@ -21038,8 +21044,9 @@ TEST(RunMicrotasksIgnoresThrownExceptionsFromApi) {
   v8::TryCatch try_catch(isolate);
   {
     CHECK(!isolate->IsExecutionTerminating());
-    isolate->EnqueueMicrotask(ThrowExceptionMicrotask);
-    isolate->EnqueueMicrotask(IncrementCounterMicrotask);
+    isolate->EnqueueMicrotask(ThrowExceptionMicrotask, v8::Undefined(isolate));
+    isolate->EnqueueMicrotask(IncrementCounterMicrotask,
+                              v8::Undefined(isolate));
     isolate->PerformMicrotaskCheckpoint();
     CHECK_EQ(1, microtask_callback_count);
     CHECK(!try_catch.HasCaught());
@@ -21170,10 +21177,11 @@ TEST(RunMicrotasksWithoutEnteringContext) {
   isolate->SetMicrotasksPolicy(v8::MicrotasksPolicy::kAuto);
 }
 
-static void Regress808911_MicrotaskCallback(void* data) {
+static void Regress808911_MicrotaskCallback(v8::Local<v8::Data> data) {
   // So here we expect "current context" to be context1 and
   // "entered or microtask context" to be context2.
-  v8::Isolate* isolate = static_cast<v8::Isolate*>(data);
+  v8::Isolate* isolate = static_cast<v8::Isolate*>(
+      data.As<v8::External>()->Value(v8::kExternalPointerTypeTagDefault));
   CHECK(isolate->GetCurrentContext() !=
         isolate->GetEnteredOrMicrotaskContext());
 }
@@ -21185,7 +21193,9 @@ static void Regress808911_CurrentContextWrapper(
   v8::Isolate* isolate = info.GetIsolate();
   CHECK(isolate->GetCurrentContext() !=
         isolate->GetEnteredOrMicrotaskContext());
-  isolate->EnqueueMicrotask(Regress808911_MicrotaskCallback, isolate);
+  isolate->EnqueueMicrotask(
+      Regress808911_MicrotaskCallback,
+      v8::External::New(isolate, isolate, v8::kExternalPointerTypeTagDefault));
   isolate->PerformMicrotaskCheckpoint();
 }
 
@@ -23576,6 +23586,117 @@ TEST(PromiseCatchCallsBuiltin) {
                   .ToLocalChecked()
                   ->Int32Value(context.local())
                   .FromJust());
+}
+
+TEST(PromiseResolverIsNativeResolverInvokedTest) {
+  LocalContext context;
+  v8::Isolate* isolate = context.isolate();
+  v8::HandleScope scope(isolate);
+
+  isolate->SetMicrotasksPolicy(v8::MicrotasksPolicy::kExplicit);
+
+  // 1. Create the first promise.
+  v8::Local<v8::Promise::Resolver> resolver1 =
+      v8::Promise::Resolver::New(context.local()).ToLocalChecked();
+  v8::Local<v8::Promise> promise1 = resolver1->GetPromise();
+
+  // 2. Create the second promise.
+  v8::Local<v8::Promise::Resolver> resolver2 =
+      v8::Promise::Resolver::New(context.local()).ToLocalChecked();
+  v8::Local<v8::Promise> promise2 = resolver2->GetPromise();
+
+  // 3. Resolve the second promise to the first one
+  CHECK(resolver2->Resolve(context.local(), promise1).FromJust());
+
+  // 4. Attempt to resolve the second promise again with a different value
+  // or reject it immediately (should be ignored).
+  CHECK(resolver2->Resolve(context.local(), v8::Integer::New(isolate, 100))
+            .FromJust());
+  v8::Local<v8::Value> error =
+      v8::Exception::Error(v8_str("This should be ignored!"));
+  CHECK(resolver2->Reject(context.local(), error).FromJust());
+
+  // Both promises must be in pending state.
+  CHECK_EQ(v8::Promise::kPending, promise1->State());
+  CHECK_EQ(v8::Promise::kPending, promise2->State());
+
+  // 5. Resolve the first promise
+  CHECK(resolver1->Resolve(context.local(), v8::Integer::New(isolate, 42))
+            .FromJust());
+
+  // promise1 is fulfilled synchronously, promise2 remains pending until
+  // microtasks run.
+  CHECK_EQ(v8::Promise::kFulfilled, promise1->State());
+  CHECK_EQ(v8::Promise::kPending, promise2->State());
+
+  isolate->PerformMicrotaskCheckpoint();
+
+  // Both promises must be resolved to 42.
+  CHECK_EQ(v8::Promise::kFulfilled, promise1->State());
+  CHECK_EQ(v8::Promise::kFulfilled, promise2->State());
+
+  CHECK_EQ(42, promise1->Result()->Int32Value(context.local()).FromJust());
+  CHECK_EQ(42, promise2->Result()->Int32Value(context.local()).FromJust());
+}
+
+namespace {
+void ResolveCallback(const v8::FunctionCallbackInfo<v8::Value>& info) {
+  v8::Isolate* isolate = info.GetIsolate();
+  v8::Local<v8::Context> context = isolate->GetCurrentContext();
+  v8::Local<v8::Promise::Resolver>* resolver =
+      GetData<v8::Local<v8::Promise::Resolver>>(info);
+  v8::Local<v8::Value> value = info[0];
+  CHECK((*resolver)->Resolve(context, value).FromJust());
+}
+}  // namespace
+
+TEST(PromiseResolverDoubleResolveThenableSideEffects) {
+  LocalContext context;
+  v8::Isolate* isolate = context.isolate();
+  v8::HandleScope scope(isolate);
+
+  isolate->SetMicrotasksPolicy(v8::MicrotasksPolicy::kExplicit);
+
+  v8::Local<v8::Promise::Resolver> resolver =
+      v8::Promise::Resolver::New(context.local()).ToLocalChecked();
+  v8::Local<v8::Promise> promise = resolver->GetPromise();
+
+  v8::Local<v8::FunctionTemplate> t = v8::FunctionTemplate::New(
+      isolate, ResolveCallback, MakeData(isolate, &resolver));
+  v8::Local<v8::Function> fn = t->GetFunction(context.local()).ToLocalChecked();
+  context->Global()
+      ->Set(context.local(), v8_str("resolvePromise"), fn)
+      .FromJust();
+
+  // Create a thenable with a custom getter for "then" that calls
+  // resolve1 as a side effect.
+  v8::Local<v8::Value> thenable = CompileRun(
+      "(( {\n"
+      "  get then() {\n"
+      "    resolvePromise('nested-value');\n"
+      "    return function(resolve) {\n"
+      "      resolve('late-value');\n"
+      "    };\n"
+      "  }\n"
+      "} ))");
+
+  CHECK(thenable->IsObject());
+
+  // Resolve with thenable. This triggers the "then" getter.
+  CHECK(resolver->Resolve(context.local(), thenable).FromJust());
+
+  // The promise should still be pending because the nested resolve was ignored.
+  CHECK_EQ(v8::Promise::kPending, promise->State());
+
+  // Perform microtask checkpoint. This runs the thenable resolution microtask.
+  isolate->PerformMicrotaskCheckpoint();
+
+  // The promise should now be fulfilled with 'late-value', NOT 'nested-value'.
+  CHECK_EQ(v8::Promise::kFulfilled, promise->State());
+  v8::Local<v8::Value> result = promise->Result();
+  CHECK(result->IsString());
+  v8::String::Utf8Value utf8(isolate, result);
+  CHECK_EQ(0, strcmp(*utf8, "late-value"));
 }
 
 TEST(PromiseStateAndValue) {
@@ -31510,9 +31631,10 @@ TEST(ContinuationPreservedEmbedderDataClearedAndRestored) {
 }
 
 static bool did_callback_microtask_run = false;
-static void CallbackTaskMicrotask(void* data) {
+static void CallbackTaskMicrotask(v8::Local<v8::Data> data) {
   did_callback_microtask_run = true;
-  v8::Isolate* isolate = static_cast<v8::Isolate*>(data);
+  v8::Isolate* isolate = static_cast<v8::Isolate*>(
+      data.As<v8::External>()->Value(v8::kExternalPointerTypeTagDefault));
 #if V8_ENABLE_CONTINUATION_PRESERVED_EMBEDDER_DATA
   CHECK(v8_str("foo")->SameValue(
       GetContinuationPreservedEmbedderDataAsValue(isolate)));
@@ -31527,7 +31649,9 @@ TEST(EnqueMicrotaskContinuationPreservedEmbedderData_CallbackTask) {
   v8::HandleScope scope(isolate);
 
   isolate->SetContinuationPreservedEmbedderDataV2(v8_str("foo"));
-  isolate->EnqueueMicrotask(&CallbackTaskMicrotask, isolate);
+  isolate->EnqueueMicrotask(
+      &CallbackTaskMicrotask,
+      v8::External::New(isolate, isolate, v8::kExternalPointerTypeTagDefault));
   isolate->SetContinuationPreservedEmbedderDataV2(v8::Undefined(isolate));
 
   isolate->PerformMicrotaskCheckpoint();

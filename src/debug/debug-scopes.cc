@@ -458,7 +458,9 @@ bool ScopeIterator::NeedsContext() const {
   // context should the function need one. In that case the function has already
   // pushed the context and we are good.
   CHECK_IMPLIES(needs_context && current_scope_ == closure_scope_ &&
-                    current_scope_->is_function_scope() && !function_.is_null(),
+                    (current_scope_->is_function_scope() ||
+                     current_scope_->is_eval_scope()) &&
+                    !function_.is_null(),
                 function_->context() != *context_);
 
   return needs_context;
@@ -1075,7 +1077,9 @@ void ScopeIterator::VisitLocalScope(const Visitor& visitor, Mode mode,
     DirectHandle<JSObject> extension(context_->extension_object(), isolate_);
     DirectHandle<FixedArray> keys =
         KeyAccumulator::GetKeys(isolate_, extension,
-                                KeyCollectionMode::kOwnOnly, ENUMERABLE_STRINGS)
+                                KeyCollectionMode::kOwnOnly, ENUMERABLE_STRINGS,
+                                GetKeysConversion::kConvertToString, false,
+                                true)
             .ToHandleChecked();
 
     for (int i = 0; i < keys->length(); i++) {
@@ -1115,7 +1119,8 @@ bool ScopeIterator::SetLocalVariableValue(DirectHandle<String> variable_name,
             DCHECK(!generator_.is_null());
             DirectHandle<FixedArray> parameters_and_registers(
                 generator_->parameters_and_registers(), isolate_);
-            DCHECK_LT(index, parameters_and_registers->length());
+            CHECK_GE(index, 0);
+            CHECK_LT(index, parameters_and_registers->length());
             parameters_and_registers->set(index, *new_value);
           } else {
             JavaScriptFrame* frame = GetFrame();
@@ -1135,7 +1140,8 @@ bool ScopeIterator::SetLocalVariableValue(DirectHandle<String> variable_name,
             index += parameter_count;
             DirectHandle<FixedArray> parameters_and_registers(
                 generator_->parameters_and_registers(), isolate_);
-            DCHECK_LT(index, parameters_and_registers->length());
+            CHECK_GE(index, 0);
+            CHECK_LT(index, parameters_and_registers->length());
             parameters_and_registers->set(index, *new_value);
           } else {
             // Set the variable on the stack.
