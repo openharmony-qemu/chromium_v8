@@ -7,8 +7,10 @@
 
 #include <map>
 
+#include "include/cppgc/garbage-collected.h"
 #include "include/v8-array-buffer.h"
 #include "include/v8-container.h"
+#include "include/v8-cpp-heap-external.h"
 #include "include/v8-external.h"
 #include "include/v8-local-handle.h"
 #include "src/base/macros.h"
@@ -78,6 +80,26 @@ class V8Console : public v8::debug::ConsoleDelegate {
  private:
   friend class TaskInfo;
 
+  class CommandLineAPIData
+      : public cppgc::GarbageCollected<CommandLineAPIData> {
+   public:
+    static constexpr v8::CppHeapPointerTag kPointerTag =
+        v8::CppHeapPointerTag::kInspectorCommandLineAPIDataTag;
+
+    CommandLineAPIData(V8Console* console, int sessionId)
+        : m_console(console), m_sessionId(sessionId) {}
+
+    void Trace(cppgc::Visitor*) const {}
+    V8Console* console() const { return m_console; }
+    int sessionId() const { return m_sessionId; }
+
+   private:
+    // V8 14.4 owns V8Console in V8InspectorImpl, not on the CppHeap.
+    // Preserve the lifetime contract of the existing External callbacks.
+    V8Console* const m_console;
+    const int m_sessionId;
+  };
+
   void Debug(const v8::debug::ConsoleCallArguments&,
              const v8::debug::ConsoleContext& consoleContext) override;
   void Error(const v8::debug::ConsoleCallArguments&,
@@ -127,41 +149,31 @@ class V8Console : public v8::debug::ConsoleDelegate {
   static void call(const v8::FunctionCallbackInfo<v8::Value>& info) {
     V8Console* console = static_cast<V8Console*>(
         info.Data().As<v8::External>()->Value(kV8ConsoleTag));
+    CHECK_NOT_NULL(console);
+    CHECK_NOT_NULL(console->m_inspector);
     (console->*func)(info);
   }
   template <void (V8Console::*func)(const v8::FunctionCallbackInfo<v8::Value>&,
                                     int)>
   static void call(const v8::FunctionCallbackInfo<v8::Value>& info) {
-    v8::Local<v8::Array> data = info.Data().As<v8::Array>();
-    v8::Local<v8::Context> context = info.GetIsolate()->GetCurrentContext();
-    v8::Local<v8::Value> console_value;
-    if (!data->Get(context, 0).ToLocal(&console_value) ||
-        !console_value->IsExternal()) {
-      return;
-    }
-    V8Console* console = static_cast<V8Console*>(
-        console_value.As<v8::External>()->Value(kV8ConsoleTag));
-    v8::Local<v8::Value> session_value;
-    if (!data->Get(context, 1).ToLocal(&session_value) ||
-        !session_value->IsInt32()) {
-      return;
-    }
-    int sessionId = session_value.As<v8::Int32>()->Value();
-    (console->*func)(info, sessionId);
+    CommandLineAPIData* data =
+        info.DataV2().As<v8::CppHeapExternal>()->Value<CommandLineAPIData>(
+            info.GetIsolate(),
+            {CommandLineAPIData::kPointerTag, CommandLineAPIData::kPointerTag});
+    CHECK_NOT_NULL(data);
+    V8Console* console = data->console();
+    CHECK_NOT_NULL(console);
+    CHECK_NOT_NULL(console->m_inspector);
+    (console->*func)(info, data->sessionId());
   }
 
   template <void (V8Console::*func)(const v8::debug::ConsoleCallArguments&,
                                     const v8::debug::ConsoleContext&)>
   static void call(const v8::FunctionCallbackInfo<v8::Value>& info) {
-    v8::Local<v8::Array> data = info.Data().As<v8::Array>();
-    v8::Local<v8::Context> context = info.GetIsolate()->GetCurrentContext();
-    v8::Local<v8::Value> console_value;
-    if (!data->Get(context, 0).ToLocal(&console_value) ||
-        !console_value->IsExternal()) {
-      return;
-    }
     V8Console* console = static_cast<V8Console*>(
-        console_value.As<v8::External>()->Value(kV8ConsoleTag));
+        info.Data().As<v8::External>()->Value(kV8ConsoleTag));
+    CHECK_NOT_NULL(console);
+    CHECK_NOT_NULL(console->m_inspector);
     v8::debug::ConsoleCallArguments args(info);
     (console->*func)(args, v8::debug::ConsoleContext());
   }

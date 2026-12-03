@@ -4,8 +4,10 @@
 
 #include "src/inspector/v8-console.h"
 
+#include "include/cppgc/allocation.h"
 #include "include/v8-container.h"
 #include "include/v8-context.h"
+#include "include/v8-cppgc.h"
 #include "include/v8-function.h"
 #include "include/v8-inspector.h"
 #include "include/v8-microtask-queue.h"
@@ -204,7 +206,7 @@ class ConsoleHelper {
 
 void createBoundFunctionProperty(
     v8::Local<v8::Context> context, v8::Local<v8::Object> console,
-    v8::Local<v8::Value> data, const char* name, v8::FunctionCallback callback,
+    v8::Local<v8::Data> data, const char* name, v8::FunctionCallback callback,
     v8::SideEffectType side_effect_type = v8::SideEffectType::kHasSideEffect) {
   v8::Local<v8::String> funcName =
       toV8StringInternalized(v8::Isolate::GetCurrent(), name);
@@ -874,23 +876,26 @@ v8::Local<v8::Object> V8Console::createCommandLineAPI(
   DCHECK(success);
   USE(success);
 
-  v8::Local<v8::Array> data = v8::Array::New(isolate, 2);
-  data->Set(context, 0, v8::External::New(isolate, this, kV8ConsoleTag))
-      .Check();
-  data->Set(context, 1, v8::Integer::New(isolate, sessionId)).Check();
+  v8::Local<v8::External> consoleData =
+      v8::External::New(isolate, this, kV8ConsoleTag);
 
-  createBoundFunctionProperty(context, commandLineAPI, data, "dir",
+  createBoundFunctionProperty(context, commandLineAPI, consoleData, "dir",
                               &V8Console::call<&V8Console::Dir>);
-  createBoundFunctionProperty(context, commandLineAPI, data, "dirxml",
+  createBoundFunctionProperty(context, commandLineAPI, consoleData, "dirxml",
                               &V8Console::call<&V8Console::DirXml>);
-  createBoundFunctionProperty(context, commandLineAPI, data, "profile",
+  createBoundFunctionProperty(context, commandLineAPI, consoleData, "profile",
                               &V8Console::call<&V8Console::Profile>);
-  createBoundFunctionProperty(context, commandLineAPI, data, "profileEnd",
+  createBoundFunctionProperty(context, commandLineAPI, consoleData, "profileEnd",
                               &V8Console::call<&V8Console::ProfileEnd>);
-  createBoundFunctionProperty(context, commandLineAPI, data, "clear",
+  createBoundFunctionProperty(context, commandLineAPI, consoleData, "clear",
                               &V8Console::call<&V8Console::Clear>);
-  createBoundFunctionProperty(context, commandLineAPI, data, "table",
+  createBoundFunctionProperty(context, commandLineAPI, consoleData, "table",
                               &V8Console::call<&V8Console::Table>);
+
+  auto* sessionData = cppgc::MakeGarbageCollected<CommandLineAPIData>(
+      isolate->GetCppHeap()->GetAllocationHandle(), this, sessionId);
+  v8::Local<v8::Data> data = v8::CppHeapExternal::New<CommandLineAPIData>(
+      isolate, sessionData, CommandLineAPIData::kPointerTag);
 
   createBoundFunctionProperty(context, commandLineAPI, data, "keys",
                               &V8Console::call<&V8Console::keysCallback>,
