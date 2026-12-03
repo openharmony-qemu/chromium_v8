@@ -143,6 +143,15 @@ WasmCodePointer WasmCodePointerTable::AllocateUninitializedEntry() {
 
     // Freelist is (still) empty so extend this space by another segment.
     auto [segment, freelist] = AllocateAndInitializeSegment();
+#ifdef V8_TARGET_ARCH_64_BIT
+    // Do not allocate the last segment, as `kInvalidWasmCodePointer` (-1) masks
+    // to its last entry (`kMaxCapacity - 1`) and must remain unmapped so
+    // calls to invalid code pointers reliably crash.
+    if (segment.last_entry() == kMaxCapacity - 1) {
+      V8::FatalProcessOutOfMemory(
+          nullptr, "WasmCodePointerTable::AllocateUninitializedEntry");
+    }
+#endif
 
     // Take out the first entry before we link it to the freelist_head.
     allocated_entry = AllocateEntryFromFreelistNonAtomic(&freelist);
