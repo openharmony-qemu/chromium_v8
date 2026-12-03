@@ -533,6 +533,7 @@ class V8_EXPORT_PRIVATE InstructionSelector final
       InstructionOperand* temps, FlagsContinuation* cont);
 
   void EmitIdentity(turboshaft::OpIndex node);
+  bool CanEmitIdentityForTaggedBitcast(turboshaft::OpIndex node);
 
   // ===========================================================================
   // ============== Architecture-independent CPU feature methods. ==============
@@ -589,6 +590,8 @@ class V8_EXPORT_PRIVATE InstructionSelector final
   // the add before we have defined it.
   bool IsOnlyUserOfNodeInSameBlock(turboshaft::OpIndex user,
                                    turboshaft::OpIndex node) const;
+
+  bool InCurrentBlock(turboshaft::OpIndex node) const;
 
   // Checks if {node} was already defined, and therefore code was already
   // generated for it.
@@ -1613,6 +1616,7 @@ class V8_EXPORT_PRIVATE InstructionSelector final
   BitVector used_;
   IntVector effect_level_;
   int current_effect_level_;
+  bool seen_call_in_block_ = false;
   IntVector virtual_registers_;
   IntVector virtual_register_rename_;
   InstructionScheduler* scheduler_;

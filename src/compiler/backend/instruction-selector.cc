@@ -357,6 +357,10 @@ bool is_exclusive_user_of(const Graph* graph, OpIndex user, OpIndex value) {
 }
 }  // namespace
 
+bool InstructionSelector::InCurrentBlock(OpIndex node) const {
+  return block(schedule(), node) == current_block_;
+}
+
 bool InstructionSelector::CanCover(OpIndex user, OpIndex node) const {
   // 1. Both {user} and {node} must be in the same basic block.
   if (block(schedule(), node) != current_block_) {
@@ -1522,6 +1526,7 @@ bool increment_effect_level_for_node(InstructionSelector* selector,
 void InstructionSelector::VisitBlock(const Block* block) {
   DCHECK(!current_block_);
   current_block_ = block;
+  seen_call_in_block_ = false;
   auto current_num_instructions = [&] {
     DCHECK_GE(kMaxInt, instructions_.size());
     return static_cast<int>(instructions_.size());
@@ -1548,6 +1553,14 @@ void InstructionSelector::VisitBlock(const Block* block) {
     if (current_num_instructions() == instruction_start) return true;
     std::reverse(instructions_.begin() + instruction_start,
                  instructions_.end());
+    if (!seen_call_in_block_) {
+      for (int i = instruction_start; i < current_num_instructions(); ++i) {
+        if (instructions_[i]->IsCall()) {
+          seen_call_in_block_ = true;
+          break;
+        }
+      }
+    }
     if (!node.valid()) return true;
     if (!source_positions_) return true;
 
@@ -1865,8 +1878,53 @@ void InstructionSelector::EmitBinarySearchSwitch(
   Emit(kArchBinarySearchSwitch, 0, nullptr, input_count, inputs, 0, nullptr);
 }
 
+bool InstructionSelector::CanEmitIdentityForTaggedBitcast(OpIndex node) {
+  // HeapObject bitcasts are only used for raw pointer access across regions
+  // where GC cannot happen.
+  if (this->Get(node).Cast<TaggedBitcastOp>().kind ==
+      TaggedBitcastOp::Kind::kHeapObject) {
+    return true;
+  }
+  // Because instructions are selected bottom-up within {current_block_},
+  // EmitIdentity is safe if no call has been emitted later in {current_block_}
+  // and nothing in {node}'s forward IR slice escapes {current_block_} (so no
+  // successor block, Phi, or look-through matcher can consume {node} across a
+  // safepoint).
+  //
+  // This is intentionally conservative in two ways:
+  //  - We bail out whenever any call has already been seen in {current_block_},
+  //    rather than tracking exact per-register safepoint lifetimes; this is
+  //    acceptable because calls are relatively rare and throwing calls already
+  //    terminate the block.
+  //  - We bail out if any transitive IR use escapes {current_block_} (or
+  //    exceeds the small visit budget), even if the escaping value no longer
+  //    depends on {node}'s register; this is acceptable because the main cases
+  //    where EmitIdentity matters for code size (e.g., TaggedIsSmi / map
+  //    checks feeding a Branch or DeoptimizeIf) terminate within the current
+  //    block.
+  if (seen_call_in_block_) return false;
+  int budget = 16;  // Cap the transitive walk to 16.
+  auto CheckUse = [&](auto& self, OpIndex use) -> bool {
+    if (--budget < 0) return false;
+    if (!InCurrentBlock(use) || Is<PhiOp>(use)) return false;
+    for (OpIndex transitive_use : turboshaft_uses(use)) {
+      if (!self(self, transitive_use)) return false;
+    }
+    return true;
+  };
+  for (OpIndex use : turboshaft_uses(node)) {
+    if (!CheckUse(CheckUse, use)) return false;
+  }
+  return true;
+}
+
 void InstructionSelector::VisitBitcastTaggedToWord(OpIndex node) {
-  EmitIdentity(node);
+  if (CanEmitIdentityForTaggedBitcast(node)) {
+    return EmitIdentity(node);
+  }
+  OperandGenerator g(this);
+  Emit(kArchNop, g.DefineSameAsFirst(node),
+       g.Use(this->Get(node).Cast<TaggedBitcastOp>().input()));
 }
 
 void InstructionSelector::VisitBitcastWordToTagged(OpIndex node) {
@@ -1876,24 +1934,14 @@ void InstructionSelector::VisitBitcastWordToTagged(OpIndex node) {
 }
 
 void InstructionSelector::VisitBitcastSmiToWord(OpIndex node) {
-  // TODO(dmercadier): using EmitIdentity here is not ideal, because users of
-  // {node} will then use its input, which may not have the Word32
-  // representation. This might in turn lead to the register allocator wrongly
-  // tracking Tagged values that are in fact just Smis. However, using
-  // Emit(kArchNop) hurts performance because it inserts a gap move which cannot
-  // always be eliminated because the operands may have different sizes (and the
-  // move is then truncating or extending). As a temporary work-around until the
-  // register allocator is fixed, we use Emit(kArchNop) in DEBUG mode to silence
-  // the register allocator verifier.
   // Loong64/RISCV64 port needs this gap move to sign-extend the Smis in 64-bit
   // registers.
-#if defined(DEBUG) || defined(V8_TARGET_ARCH_LOONG64) || \
-    defined(V8_TARGET_ARCH_RISCV64)
+#if defined(V8_TARGET_ARCH_LOONG64) || defined(V8_TARGET_ARCH_RISCV64)
   OperandGenerator g(this);
   Emit(kArchNop, g.DefineSameAsFirst(node),
        g.Use(this->Get(node).Cast<TaggedBitcastOp>().input()));
 #else
-  EmitIdentity(node);
+  VisitBitcastTaggedToWord(node);
 #endif
 }
 
