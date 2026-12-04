@@ -513,6 +513,7 @@ void SimplifiedLoweringVerifier::VisitNode(Node* node,
       CASE(ChangeTaggedToUint32)
       CASE(ChangeTaggedToFloat64)
       CASE(ChangeTaggedToTaggedSigned)
+      CASE(ChangeTaggedToTaggedPointer)
       CASE(ChangeNumberOrHoleToFloat64)
       CASE(ChangeInt64ToTagged)
       CASE(ChangeUint32ToTagged)
