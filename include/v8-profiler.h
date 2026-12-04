@@ -1300,7 +1300,11 @@ class V8_EXPORT JSVM_EXPORT HeapProfiler {
   static const uint16_t kPersistentHandleNoClassId = 0;
 
 #if defined(OHOS_JS_ENGINE)
+  enum class RawHeapSnapshotFormat { kV3 = 3, kV4 = 4 };
+
+  // The default output is v4. The overload selects a format per dump.
   void DumpRawHeapSnapshot(OutputStream* stream);
+  void DumpRawHeapSnapshot(OutputStream* stream, RawHeapSnapshotFormat format);
 #endif
 
  private:

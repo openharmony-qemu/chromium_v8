@@ -65,7 +65,10 @@ class HeapProfiler : public HeapObjectAllocationTracker {
       const v8::HeapProfiler::HeapSnapshotOptions options);
 
 #if defined(OH_ENABLE_HEAP_DUMP)
-    void DumpRawHeapSnapshot(OutputStream* stream);
+  void DumpRawHeapSnapshot(
+      OutputStream* stream,
+      v8::HeapProfiler::RawHeapSnapshotFormat format =
+          v8::HeapProfiler::RawHeapSnapshotFormat::kV4);
 #endif
 
   // Implementation of --heap-snapshot-on-oom.
