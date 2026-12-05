@@ -148,14 +148,21 @@ MaybeHandle<JSObject> JSObjectWalkVisitor<ContextObject>::StructureWalk(
       } else {
         DirectHandle<NameDictionary> dict(copy->property_dictionary(isolate),
                                           isolate);
-        for (InternalIndex i : dict->IterateEntries()) {
-          Tagged<Object> raw = dict->ValueAt(isolate, i);
+        // Iterate in enumeration order so traversal stays in sync with the
+        // nested AllocationSite list built by DeepWalk if a fast boilerplate is
+        // later normalized to a NameDictionary by JSObject::MigrateInstance.
+        DirectHandle<FixedArray> key_indices =
+            NameDictionary::IterationIndices(isolate, dict);
+        int key_indices_len = key_indices->length();
+        for (int i = 0; i < key_indices_len; i++) {
+          InternalIndex key_index(Smi::ToInt(key_indices->get(i)));
+          Tagged<Object> raw = dict->ValueAt(isolate, key_index);
           if (!IsJSObject(raw, isolate)) continue;
-          DCHECK(IsName(dict->KeyAt(isolate, i)));
+          DCHECK(IsName(dict->KeyAt(isolate, key_index)));
           Handle<JSObject> value(Cast<JSObject>(raw), isolate);
           ASSIGN_RETURN_ON_EXCEPTION(isolate, value,
                                      VisitElementOrProperty(copy, value));
-          if (copying) dict->ValueAtPut(i, *value);
+          if (copying) dict->ValueAtPut(key_index, *value);
         }
       }
     }
