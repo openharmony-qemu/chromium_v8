@@ -24,7 +24,8 @@ class ExperimentalRegExp final : public AllStatic {
                            RegExpFlags flags, int capture_count);
   static void Initialize(Isolate* isolate, DirectHandle<JSRegExp> re,
                          DirectHandle<String> pattern, RegExpFlags flags,
-                         int capture_count);
+                         int capture_count,
+                         ZoneVector<RegExpCapture*>* named_captures);
   static bool IsCompiled(DirectHandle<IrRegExpData> re_data, Isolate* isolate);
   V8_WARN_UNUSED_RESULT
   static bool Compile(Isolate* isolate, DirectHandle<IrRegExpData> re_data);

@@ -1295,6 +1295,14 @@ static Tagged<UnionOf<ExceptionHole, Null, FixedArray>> SearchRegExpMultiple(
   int capture_count = regexp_data->capture_count();
   int subject_length = subject->length();
 
+  // has_capture can only be true for IrRegExp.
+  DirectHandle<IrRegExpData> re_data;
+  bool has_named_captures = false;
+  if (has_capture) {
+    re_data = direct_handle(TrustedCast<IrRegExpData>(*regexp_data), isolate);
+    has_named_captures = IsFixedArray(re_data->capture_name_map());
+  }
+
   static const int kMinLengthToCache = 0x1000;
 
   if (subject_length > kMinLengthToCache) {
@@ -1342,6 +1350,15 @@ static Tagged<UnionOf<ExceptionHole, Null, FixedArray>> SearchRegExpMultiple(
   // Two smis before and after the match, for very long strings.
   static const int kMaxBuilderEntriesPerRegExpMatch = 5;
 
+  // Hoist the capture name map out of the match loop: the map is populated
+  // once at RegExp creation and must not be re-read (and potentially observe
+  // in-sandbox mutations) on every match.
+  DirectHandle<FixedArray> capture_map;
+  if (has_named_captures) {
+    capture_map = direct_handle(
+        Cast<FixedArray>(re_data->capture_name_map()), isolate);
+  }
+
   while (true) {
     int32_t* current_match = runner.FetchNext();
     if (current_match == nullptr) break;
@@ -1370,12 +1387,6 @@ static Tagged<UnionOf<ExceptionHole, Null, FixedArray>> SearchRegExpMultiple(
         // subject, i.e., 3 + capture count in total. If the RegExp contains
         // named captures, they are also passed as the last argument.
 
-        // has_capture can only be true for IrRegExp.
-        Tagged<IrRegExpData> re_data = TrustedCast<IrRegExpData>(*regexp_data);
-        DirectHandle<Object> maybe_capture_map(re_data->capture_name_map(),
-                                               isolate);
-        const bool has_named_captures = IsFixedArray(*maybe_capture_map);
-
         const int argc =
             has_named_captures ? 4 + capture_count : 3 + capture_count;
 
@@ -1402,8 +1413,6 @@ static Tagged<UnionOf<ExceptionHole, Null, FixedArray>> SearchRegExpMultiple(
         elements->set(cursor++, *subject);
 
         if (has_named_captures) {
-          DirectHandle<FixedArray> capture_map =
-              Cast<FixedArray>(maybe_capture_map);
           DirectHandle<JSObject> groups = ConstructNamedCaptureGroupsObject(
               isolate, capture_map, [=](int ix) { return elements->get(ix); });
           elements->set(cursor++, *groups);
@@ -1446,8 +1455,7 @@ static Tagged<UnionOf<ExceptionHole, Null, FixedArray>> SearchRegExpMultiple(
           isolate->factory()->CopyFixedArrayWithMap(
               result_fixed_array, isolate->factory()->fixed_array_map());
       RegExpResultsCache::Enter(
-          isolate, subject,
-          direct_handle(regexp->data(isolate)->wrapper(), isolate),
+          isolate, subject, direct_handle(regexp_data->wrapper(), isolate),
           copied_fixed_array, last_match_cache,
           RegExpResultsCache::REGEXP_MULTIPLE_INDICES);
     }

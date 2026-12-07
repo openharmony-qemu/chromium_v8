@@ -41,7 +41,8 @@ class RegExpImpl final : public AllStatic {
   static void IrregexpInitialize(Isolate* isolate, DirectHandle<JSRegExp> re,
                                  DirectHandle<String> pattern,
                                  RegExpFlags flags, int capture_count,
-                                 uint32_t backtrack_limit, uint32_t bit_field);
+                                 uint32_t backtrack_limit, uint32_t bit_field,
+                                 ZoneVector<RegExpCapture*>* named_captures);
 
   // Prepare a RegExp for being executed one or more times (using
   // IrregexpExecOnce) on the subject.
@@ -250,7 +251,8 @@ MaybeDirectHandle<Object> RegExp::Compile(Isolate* isolate,
   if (v8_flags.default_to_experimental_regexp_engine && is_linear_executable) {
     DCHECK(v8_flags.enable_experimental_regexp_engine);
     ExperimentalRegExp::Initialize(isolate, re, pattern, flags,
-                                   parse_result.capture_count);
+                                   parse_result.capture_count,
+                                   parse_result.named_captures);
     has_been_compiled = true;
   } else if (flags & JSRegExp::kLinear) {
     DCHECK(v8_flags.enable_experimental_regexp_engine);
@@ -261,7 +263,8 @@ MaybeDirectHandle<Object> RegExp::Compile(Isolate* isolate,
                                           RegExpError::kNotLinear);
     }
     ExperimentalRegExp::Initialize(isolate, re, pattern, flags,
-                                   parse_result.capture_count);
+                                   parse_result.capture_count,
+                                   parse_result.named_captures);
     has_been_compiled = true;
   } else if (parse_result.simple && !IsIgnoreCase(flags) && !IsSticky(flags) &&
              !HasFewDifferentCharacters(pattern)) {
@@ -289,9 +292,9 @@ MaybeDirectHandle<Object> RegExp::Compile(Isolate* isolate,
     const uint32_t bit_field =
         Bits::CanBeZeroLengthBit::encode(can_be_zero_length) |
         Bits::IsLinearExecutableBit::encode(is_linear_executable);
-    RegExpImpl::IrregexpInitialize(isolate, re, pattern, flags,
-                                   parse_result.capture_count, backtrack_limit,
-                                   bit_field);
+    RegExpImpl::IrregexpInitialize(
+        isolate, re, pattern, flags, parse_result.capture_count,
+        backtrack_limit, bit_field, parse_result.named_captures);
   }
   // Compilation succeeded so the data is set on the regexp
   // and we can store it in the cache.
@@ -731,9 +734,6 @@ bool RegExpImpl::CompileIrregexpFromSource(
         BUILTIN_CODE(isolate, RegExpInterpreterTrampoline);
     re_data->set_code(is_one_byte, *trampoline);
   }
-  DirectHandle<FixedArray> capture_name_map =
-      RegExp::CreateCaptureNameMap(isolate, compile_data.named_captures);
-  re_data->set_capture_name_map(capture_name_map);
   int register_max = re_data->max_register_count();
   if (compile_data.register_count > register_max) {
     re_data->set_max_register_count(compile_data.register_count);
@@ -908,11 +908,17 @@ void RegExpImpl::IrregexpInitialize(Isolate* isolate, DirectHandle<JSRegExp> re,
                                     DirectHandle<String> pattern,
                                     RegExpFlags flags, int capture_count,
                                     uint32_t backtrack_limit,
-                                    uint32_t bit_field) {
+                                    uint32_t bit_field,
+                                    ZoneVector<RegExpCapture*>* named_captures) {
+  // Populate the capture name map once from the initial parse, so that later
+  // re-parses of the (in-sandbox) pattern string cannot alter
+  // IrRegExpData::capture_name_map.
+  DirectHandle<FixedArray> capture_name_map =
+      RegExp::CreateCaptureNameMap(isolate, named_captures);
   // Initialize compiled code entries to null.
   isolate->factory()->SetRegExpIrregexpData(
       re, pattern, JSRegExp::AsJSRegExpFlags(flags), capture_count,
-      backtrack_limit, bit_field);
+      backtrack_limit, bit_field, capture_name_map);
 }
 
 // static
