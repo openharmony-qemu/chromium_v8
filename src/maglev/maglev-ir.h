@@ -431,6 +431,7 @@ class ExceptionHandlerInfo;
   V(CheckInstanceType)                        \
   V(Dead)                                     \
   V(DebugBreak)                               \
+  V(Retain)                                   \
   V(MajorGCForCompilerTesting)                \
   V(Throw)                                    \
   V(FunctionEntryStackCheck)                  \
@@ -4048,6 +4049,25 @@ class CheckInt32IsSmi : public FixedInputNodeT<1, CheckInt32IsSmi> {
 
   static constexpr OpProperties kProperties = OpProperties::EagerDeopt();
   DECLARE_UNOP(Int32)
+
+  void SetValueLocationConstraints();
+  void GenerateCode(MaglevAssembler*, const ProcessingState&);
+};
+
+class Retain : public FixedInputNodeT<1, Retain> {
+ public:
+  explicit Retain(uint64_t bitfield) : Base(bitfield) {}
+
+  static constexpr OpProperties kProperties = OpProperties::NotIdempotent();
+
+  DECLARE_INPUTS(Value)
+  DECLARE_INPUT_TYPES(Tagged)
+
+#ifdef V8_COMPRESS_POINTERS
+  void MarkTaggedInputsAsDecompressing() {
+    // Don't need to decompress just to keep the object alive.
+  }
+#endif
 
   void SetValueLocationConstraints();
   void GenerateCode(MaglevAssembler*, const ProcessingState&);
