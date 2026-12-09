@@ -202,9 +202,9 @@ void ExternalPointerTable::Set(ExternalPointerHandle handle, Address value,
 Address ExternalPointerTable::Exchange(ExternalPointerHandle handle,
                                        Address value, ExternalPointerTag tag) {
   DCHECK_NE(kNullExternalPointerHandle, handle);
+  DCHECK_IMPLIES(IsManagedExternalPointerType(tag), value == kNullAddress);
   uint32_t index = HandleToIndex(handle);
   FreeManagedResourceIfPresent(index);
-  TakeOwnershipOfManagedResourceIfNecessary(value, handle, tag);
   return at(index).ExchangeExternalPointer(value, tag);
 }
 

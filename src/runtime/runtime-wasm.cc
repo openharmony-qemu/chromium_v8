@@ -1041,6 +1041,9 @@ bool ExecuteWasmDebugBreaks(
     v8::debug::BreakReasons break_reasons =
         isolate->debug()->scheduled_break_on_next_function_call();
     isolate->debug()->ClearStepping();
+    if (isolate->debug()->ContinueSteppingIfSkipped(step_action)) {
+      return true;
+    }
     isolate->debug()->OnDebugBreak(isolate->factory()->empty_fixed_array(),
                                    step_action, break_reasons);
     return true;

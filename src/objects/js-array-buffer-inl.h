@@ -117,6 +117,7 @@ ArrayBufferExtension* JSArrayBuffer::extension() const {
 template <typename IsolateT>
 void JSArrayBuffer::set_extension(IsolateT* isolate,
                                   ArrayBufferExtension* extension) {
+  DCHECK_NOT_NULL(extension);
 #if V8_COMPRESS_POINTERS
   // TODO(saelo): if we ever use the external pointer table for all external
   // pointer fields in the no-sandbox-ptr-compression config, replace this code
