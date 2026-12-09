@@ -21,11 +21,14 @@ class JSTrampolineAssembler : public CodeStubAssembler {
   void TailCallJSFunction(TNode<JSFunction> function,
                           TNode<Uint16T> expected_parameter_count);
 
+  TNode<Uint16T> LoadIncomingParameterCount();
+
   template <typename Function>
   void TieringBuiltinImpl(const Function& Impl);
 
 
-  void CompileLazy(TNode<JSFunction> function, TNode<Context> context);
+  void CompileLazy(TNode<JSFunction> function, TNode<Context> context,
+                   TNode<Uint16T> expected_parameter_count);
 };
 
 }  // namespace v8::internal

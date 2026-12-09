@@ -86,8 +86,10 @@ TF_BUILTIN(DebugBreakTrampoline, CodeStubAssembler) {
 #ifdef V8_JS_LINKAGE_INCLUDES_DISPATCH_HANDLE
   auto dispatch_handle =
       UncheckedParameter<JSDispatchHandleT>(Descriptor::kJSDispatchHandle);
-  TNode<Uint16T> expected_parameter_count =
-      LoadParameterCountFromJSDispatchTable(dispatch_handle);
+  // EmitBuiltinProlog already loaded the dynamic parameter count for this TFJ
+  // JSTrampoline before the stack check, so reuse it instead of reloading the
+  // (potentially already swept) dispatch table entry here.
+  TNode<Uint16T> expected_parameter_count = DynamicJSParameterCount();
 #else
   auto dispatch_handle = InvalidDispatchHandleConstant();
   TNode<Uint16T> expected_parameter_count = Uint16Constant(0);
@@ -1636,23 +1638,26 @@ TF_BUILTIN(CreateDataProperty, CodeStubAssembler) {
 
 TF_BUILTIN(InstantiateAsmJs, JSTrampolineAssembler) {
   Label tailcall_to_function(this);
+#ifdef V8_JS_LINKAGE_INCLUDES_DISPATCH_HANDLE
+  auto dispatch_handle =
+      UncheckedParameter<JSDispatchHandleT>(Descriptor::kDispatchHandle);
+  SetDynamicJSParameterCount(
+      LoadParameterCountFromJSDispatchTable(dispatch_handle));
+  TNode<Uint16T> expected_parameter_count = DynamicJSParameterCount();
+#else
+  TNode<JSFunction> function_param =
+      UncheckedParameter<JSFunction>(Descriptor::kTarget);
+  TNode<JSDispatchHandleT> dispatch_handle = ReinterpretCast<JSDispatchHandleT>(
+      LoadJSFunctionDispatchHandle(function_param));
+  SetDynamicJSParameterCount(
+      LoadParameterCountFromJSDispatchTable(dispatch_handle));
+  TNode<Uint16T> expected_parameter_count = Uint16Constant(0);
+#endif
+
   auto function = Parameter<JSFunction>(Descriptor::kTarget);
   auto context = Parameter<Context>(Descriptor::kContext);
   auto arg_count =
       UncheckedParameter<Int32T>(Descriptor::kActualArgumentsCount);
-#ifdef V8_JS_LINKAGE_INCLUDES_DISPATCH_HANDLE
-  auto dispatch_handle =
-      UncheckedParameter<JSDispatchHandleT>(Descriptor::kDispatchHandle);
-  TNode<Uint16T> expected_parameter_count =
-      LoadParameterCountFromJSDispatchTable(dispatch_handle);
-#else
-  TNode<JSDispatchHandleT> dispatch_handle = ReinterpretCast<JSDispatchHandleT>(
-      LoadJSFunctionDispatchHandle(function));
-  TNode<Uint16T> expected_parameter_count = Uint16Constant(0);
-#endif
-
-  // This builtin is used on functions with different parameter counts.
-  SetSupportsDynamicParameterCount(function, dispatch_handle);
 
   // Retrieve arguments from caller (stdlib, foreign, heap).
   CodeStubArguments args(this, arg_count);
