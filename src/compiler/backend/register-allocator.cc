@@ -401,8 +401,8 @@ void LiveRange::AdvanceLastProcessedMarker(
 }
 
 LiveRange* LiveRange::SplitAt(LifetimePosition position, Zone* zone) {
-  CHECK_LT(Start(), position);
-  CHECK_GT(End(), position);
+  DCHECK(Start() < position);
+  DCHECK(End() > position);
 
   int new_id = TopLevel()->GetNextChildId();
   LiveRange* result =
