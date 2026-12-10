@@ -2608,8 +2608,7 @@ void BytecodeGraphBuilder::VisitGetTemplateObject() {
       javascript()->GetTemplateObject(description, shared_info(), source);
   DCHECK(IrOpcode::IsFeedbackCollectingOpcode(op->opcode()));
   Node* template_object = NewNode(op, feedback_vector_node());
-  environment()->BindAccumulator(template_object,
-                                 Environment::kAttachFrameState);
+  environment()->BindAccumulator(template_object);
 }
 
 Node* const* BytecodeGraphBuilder::GetCallArgumentsFromRegisters(
