@@ -85,10 +85,7 @@ class DeoptimizationLiteral {
   explicit DeoptimizationLiteral(Tagged<Smi> smi)
       : kind_(DeoptimizationLiteralKind::kWasmI31Ref), int32_(smi.value()) {}
 
-  bool IsObject(IndirectHandle<Object> object) const {
-    return kind_ == DeoptimizationLiteralKind::kObject &&
-           object_.equals(object);
-  }
+  IndirectHandle<Object> object() const { return object_; }
 
   bool operator==(const DeoptimizationLiteral& other) const {
     if (kind_ != other.kind_) {
