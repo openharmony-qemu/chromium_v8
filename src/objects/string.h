@@ -1231,9 +1231,7 @@ V8_OBJECT class ExternalString : public UncachedExternalString {
 
   // Used in the serializer/deserializer.
   inline Address resource_as_address() const;
-  inline void set_address_as_resource(Isolate* isolate, Address address);
-  inline uint32_t GetResourceRefForDeserialization();
-  inline void SetResourceRefForSerialization(uint32_t ref);
+  inline void InitResourceDataAfterDeserialization(Isolate* isolate);
 
   // Disposes string's resource object if it has not already been disposed.
   inline void DisposeResource(Isolate* isolate);
@@ -1279,6 +1277,9 @@ V8_OBJECT class ExternalOneByteString : public ExternalString {
   // Used only during serialization.
   inline void set_resource(Isolate* isolate, const Resource* buffer);
 
+  inline const Resource* ExchangeResource(Isolate* isolate,
+                                          const Resource* resource);
+
   // Update the pointer cache to the external character array.
   // The cached pointer is always valid, as the external character array does =
   // not move during lifetime.  Deserialization is the only exception, after
@@ -1316,6 +1317,9 @@ V8_OBJECT class ExternalTwoByteString : public ExternalString {
 
   // Used only during serialization.
   inline void set_resource(Isolate* isolate, const Resource* buffer);
+
+  inline const Resource* ExchangeResource(Isolate* isolate,
+                                          const Resource* resource);
 
   // Update the pointer cache to the external character array.
   // The cached pointer is always valid, as the external character array does =

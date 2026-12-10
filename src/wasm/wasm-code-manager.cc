@@ -309,7 +309,7 @@ void WasmCode::LogCode(Isolate* isolate, const char* source_url,
       v8::Isolate* v8_isolate = reinterpret_cast<v8::Isolate*>(isolate);
       Local<v8::String> source_map_str =
           load_wasm_source_map(v8_isolate, external_url_string.c_str());
-      native_module_->SetWasmSourceMap(
+      native_module_->SetWasmSourceMapIfUnset(
           std::make_unique<WasmModuleSourceMap>(v8_isolate, source_map_str));
     }
   }
@@ -1006,10 +1006,11 @@ NativeModule::NativeModule(WasmEnabledFeatures enabled_features,
                            std::shared_ptr<NativeModule>* shared_this)
     : engine_scope_(
           GetWasmEngine()->GetBarrierForBackgroundCompile()->TryLock()),
-      code_allocator_(&counter_updates_),
+
       enabled_features_(enabled_features),
       compile_imports_(std::move(compile_imports)),
       module_(std::move(module)),
+      code_allocator_(&counter_updates_),
       fast_api_targets_(
           new std::atomic<Address>[module_->num_imported_functions]()),
       fast_api_signatures_(
@@ -1688,12 +1689,15 @@ bool NativeModule::HasCodeWithTier(uint32_t index, ExecutionTier tier) const {
          code_table_[declared_function_index(module(), index)]->tier() == tier;
 }
 
-void NativeModule::SetWasmSourceMap(
+void NativeModule::SetWasmSourceMapIfUnset(
     std::unique_ptr<WasmModuleSourceMap> source_map) {
+  base::RecursiveMutexGuard guard(&allocation_mutex_);
+  if (source_map_) return;
   source_map_ = std::move(source_map);
 }
 
 WasmModuleSourceMap* NativeModule::GetWasmSourceMap() const {
+  base::RecursiveMutexGuard guard(&allocation_mutex_);
   return source_map_.get();
 }
 
@@ -2126,6 +2130,14 @@ WasmCodePointer NativeModule::GetCodePointerHandle(int index) const {
 
 NativeModule::~NativeModule() {
   TRACE_HEAP("Deleting native module: %p\n", this);
+
+  // Ensure that {code_allocator_} is declared after {owned_code_} so that C++
+  // destroys {code_allocator_} (and removes the memory ranges from
+  // {WasmCodeManager::lookup_map_}) BEFORE {owned_code_} is destroyed.
+  static_assert(offsetof(NativeModule, code_allocator_) >
+                    offsetof(NativeModule, owned_code_),
+                "code_allocator_ must be declared after owned_code_");
+
   // Cancel all background compilation before resetting any field of the
   // NativeModule or freeing anything.
   compilation_state_->CancelCompilation();
@@ -2974,17 +2986,11 @@ WasmCode* WasmCodeManager::LookupCode(Address pc) const {
 }
 
 WasmCode* WasmCodeManager::LookupCode(Isolate* isolate, Address pc) const {
+  DCHECK_NOT_NULL(isolate);
   // Since kNullAddress is used as a sentinel value, we should not try
-  // to look it up in the cache
+  // to look it up in the cache.
   if (pc == kNullAddress) return nullptr;
-  // If 'isolate' is nullptr, do not use a cache. This can happen when
-  // called from function V8NameConverter::NameOfAddress
-  if (isolate) {
-    return isolate->wasm_code_look_up_cache()->GetCacheEntry(pc)->code;
-  } else {
-    wasm::WasmCodeRefScope code_ref_scope;
-    return LookupCode(pc);
-  }
+  return isolate->wasm_code_look_up_cache()->GetCacheEntry(pc)->code;
 }
 
 std::pair<WasmCode*, SafepointEntry> WasmCodeManager::LookupCodeAndSafepoint(

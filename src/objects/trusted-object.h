@@ -130,7 +130,12 @@ class ExposedTrustedObject : public TrustedObject {
   // This is only needed if the object was initialized without publishing it,
   // in which case its pointer table entry will not be usable (as it uses an
   // invalid type tag) until this method is called.
+  inline void Publish(Isolate* isolate);
   inline void Publish(IsolateForSandbox isolate);
+
+  // Unpublishes this object so it becomes inaccessible from within the
+  // sandbox.
+  inline void Unpublish(IsolateForSandbox isolate);
 
   // Returns true if this trusted object is "published", i.e. accessible from
   // within the sandbox via the trusted pointer table.
