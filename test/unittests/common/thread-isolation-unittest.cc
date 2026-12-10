@@ -8,8 +8,6 @@
 namespace v8 {
 namespace internal {
 
-using JitAllocationType = ThreadIsolation::JitAllocationType;
-
 void InitializeThreadIsolation() {
   // We don't provide a pkey allocator for the tests in this file, so we need to
   // disable the force_memory_protection_keys flag.
@@ -57,33 +55,14 @@ TEST(ThreadIsolation, JitAllocation) {
   Address address2 = address1 + size;
   ThreadIsolation::RegisterJitPage(address2, size);
 
-  ThreadIsolation::RegisterJitAllocationForTesting(
-      address2 + size - 1, 1, JitAllocationType::kInstructionStream);
-  ThreadIsolation::RegisterJitAllocationForTesting(
-      address1, 1, JitAllocationType::kInstructionStream);
+  ThreadIsolation::RegisterJitAllocationForTesting(address2 + size - 1, 1);
+  ThreadIsolation::RegisterJitAllocationForTesting(address1, 1);
   // An allocation spanning two pages.
-  ThreadIsolation::RegisterJitAllocationForTesting(
-      address2 - 1, 2, JitAllocationType::kInstructionStream);
-
-  // Looking for kInstructionStream must skip Wasm allocations.
-  Address wasm_alloc = address1 + 0x100;
-  size_t wasm_alloc_size = 0x40;
-  ThreadIsolation::RegisterJitAllocationForTesting(
-      wasm_alloc, wasm_alloc_size, JitAllocationType::kWasmCode);
-  EXPECT_EQ(ThreadIsolation::StartOfJitAllocationAt(
-                wasm_alloc, JitAllocationType::kInstructionStream),
-            std::nullopt);
-  // An explicit lookup with the matching type succeeds.
-  EXPECT_EQ(ThreadIsolation::StartOfJitAllocationAt(
-                wasm_alloc, JitAllocationType::kWasmCode),
-            wasm_alloc);
-  ThreadIsolation::UnregisterJitAllocationForTesting(wasm_alloc,
-                                                     wasm_alloc_size);
+  ThreadIsolation::RegisterJitAllocationForTesting(address2 - 1, 2);
 
   ThreadIsolation::UnregisterJitPage(address1, size);
   // The spanning allocation should've been released, try to reuse the memory.
-  ThreadIsolation::RegisterJitAllocationForTesting(
-      address2, 1, JitAllocationType::kInstructionStream);
+  ThreadIsolation::RegisterJitAllocationForTesting(address2, 1);
   ThreadIsolation::UnregisterJitPage(address2, size);
 }
 
@@ -94,10 +73,7 @@ TEST(ThreadIsolation, CatchOOBJitAllocation) {
   size_t size = 0x1000;
   ThreadIsolation::RegisterJitPage(address1, size);
   EXPECT_DEATH_IF_SUPPORTED(
-      {
-        ThreadIsolation::RegisterJitAllocationForTesting(
-            address1 + size, 1, JitAllocationType::kInstructionStream);
-      },
+      { ThreadIsolation::RegisterJitAllocationForTesting(address1 + size, 1); },
       "");
   ThreadIsolation::UnregisterJitPage(address1, size);
 }
@@ -114,16 +90,14 @@ TEST(ThreadIsolation, MergeJitPages) {
   ThreadIsolation::RegisterJitPage(address1, size);
   ThreadIsolation::RegisterJitPage(address3, size);
 
-  ThreadIsolation::RegisterJitAllocationForTesting(
-      address1, 3 * size, JitAllocationType::kInstructionStream);
+  ThreadIsolation::RegisterJitAllocationForTesting(address1, 3 * size);
   ThreadIsolation::UnregisterJitAllocationForTesting(address1, 3 * size);
 
   // Test merge in both directions
   ThreadIsolation::UnregisterJitPage(address2, size);
   ThreadIsolation::RegisterJitPage(address2, size);
 
-  ThreadIsolation::RegisterJitAllocationForTesting(
-      address1, 3 * size, JitAllocationType::kInstructionStream);
+  ThreadIsolation::RegisterJitAllocationForTesting(address1, 3 * size);
   ThreadIsolation::UnregisterJitAllocationForTesting(address1, 3 * size);
 
   ThreadIsolation::UnregisterJitPage(address2, size);
@@ -142,16 +116,11 @@ TEST(ThreadIsolation, FreeRange) {
   ThreadIsolation::RegisterJitPage(address2, size);
   ThreadIsolation::RegisterJitPage(address3, size);
 
-  ThreadIsolation::RegisterJitAllocationForTesting(
-      address2 - 1, 1, JitAllocationType::kInstructionStream);
-  ThreadIsolation::RegisterJitAllocationForTesting(
-      address2, 1, JitAllocationType::kInstructionStream);
-  ThreadIsolation::RegisterJitAllocationForTesting(
-      address2 + 1, size - 2, JitAllocationType::kInstructionStream);
-  ThreadIsolation::RegisterJitAllocationForTesting(
-      address3 - 1, 1, JitAllocationType::kInstructionStream);
-  ThreadIsolation::RegisterJitAllocationForTesting(
-      address3, 1, JitAllocationType::kInstructionStream);
+  ThreadIsolation::RegisterJitAllocationForTesting(address2 - 1, 1);
+  ThreadIsolation::RegisterJitAllocationForTesting(address2, 1);
+  ThreadIsolation::RegisterJitAllocationForTesting(address2 + 1, size - 2);
+  ThreadIsolation::RegisterJitAllocationForTesting(address3 - 1, 1);
+  ThreadIsolation::RegisterJitAllocationForTesting(address3, 1);
 
   {
     WritableJitPage jit_page(address2, size);
@@ -188,8 +157,7 @@ TEST(ThreadIsolation, InvalidFreeRange) {
   size_t size = 0x1000;
   ThreadIsolation::RegisterJitPage(address1, size);
 
-  ThreadIsolation::RegisterJitAllocationForTesting(
-      address1, 2, JitAllocationType::kInstructionStream);
+  ThreadIsolation::RegisterJitAllocationForTesting(address1, 2);
 
   {
     WritableJitPage jit_page(address1, size);

@@ -416,17 +416,8 @@ void ThreadIsolation::JitPageReference::UnregisterAllocationsExcept(
 }
 
 base::Address ThreadIsolation::JitPageReference::StartOfAllocationAt(
-    base::Address inner_pointer, JitAllocationType type) {
-  auto it = jit_page_->allocations_.upper_bound(inner_pointer);
-  if (it == jit_page_->allocations_.begin()) {
-    return {};
-  }
-  it--;
-  size_t offset = inner_pointer - it->first;
-  if (it->second.Size() <= offset || it->second.Type() != type) {
-    return {};
-  }
-  return it->first;
+    base::Address inner_pointer) {
+  return AllocationContaining(inner_pointer).first;
 }
 
 std::pair<base::Address, ThreadIsolation::JitAllocation&>
@@ -561,9 +552,9 @@ void ThreadIsolation::RegisterJitAllocations(Address start,
   }
 }
 
-void ThreadIsolation::RegisterJitAllocationForTesting(Address obj, size_t size,
-                                                       JitAllocationType type) {
-  RegisterJitAllocation(obj, size, type);
+void ThreadIsolation::RegisterJitAllocationForTesting(Address obj,
+                                                      size_t size) {
+  RegisterJitAllocation(obj, size, JitAllocationType::kInstructionStream);
 }
 
 // static
@@ -629,17 +620,13 @@ ThreadIsolation::SplitJitPages(Address addr1, size_t size1, Address addr2,
 
 // static
 std::optional<Address> ThreadIsolation::StartOfJitAllocationAt(
-    Address inner_pointer, JitAllocationType type) {
+    Address inner_pointer) {
   CFIMetadataWriteScope write_scope("StartOfJitAllocationAt");
   std::optional<JitPageReference> page = TryLookupJitPage(inner_pointer, 1);
   if (!page) {
     return {};
   }
-  base::Address start = page->StartOfAllocationAt(inner_pointer, type);
-  if (start == 0) {
-    return {};
-  }
-  return static_cast<Address>(start);
+  return page->StartOfAllocationAt(inner_pointer);
 }
 
 // static
@@ -677,8 +664,7 @@ class MutexUnlocker {
 }  // namespace
 
 // static
-bool ThreadIsolation::CanLookupStartOfJitAllocationAt(
-    Address inner_pointer, JitAllocationType type) {
+bool ThreadIsolation::CanLookupStartOfJitAllocationAt(Address inner_pointer) {
   CFIMetadataWriteScope write_scope("CanLookupStartOfJitAllocationAt");
 
   // Try to lock the pages mutex and the mutex of the page itself to prevent
@@ -700,23 +686,11 @@ bool ThreadIsolation::CanLookupStartOfJitAllocationAt(
   it--;
 
   JitPage* jit_page = it->second;
-  if (!jit_page->mutex_.TryLock()) {
-    return false;
+  if (jit_page->mutex_.TryLock()) {
+    jit_page->mutex_.Unlock();
+    return true;
   }
-
-  // Check that the containing allocation has the expected type. This prevents
-  // callers from interpreting, e.g., raw Wasm code as an InstructionStream.
-  bool found = false;
-  auto allocation_it = jit_page->allocations_.upper_bound(inner_pointer);
-  if (allocation_it != jit_page->allocations_.begin()) {
-    allocation_it--;
-    size_t offset = inner_pointer - allocation_it->first;
-    found = allocation_it->second.Size() > offset &&
-            allocation_it->second.Type() == type;
-  }
-
-  jit_page->mutex_.Unlock();
-  return found;
+  return false;
 }
 
 // static

@@ -470,8 +470,7 @@ std::optional<bool> IsInterpreterFramePc(Isolate* isolate, Address pc,
     } else if (!isolate->heap()->InSpaceSlow(pc, CODE_SPACE)) {
       return false;
     }
-    if (!ThreadIsolation::CanLookupStartOfJitAllocationAt(
-            pc, ThreadIsolation::JitAllocationType::kInstructionStream)) {
+    if (!ThreadIsolation::CanLookupStartOfJitAllocationAt(pc)) {
       return {};
     }
     Tagged<Code> interpreter_entry_trampoline =
