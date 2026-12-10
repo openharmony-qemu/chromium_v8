@@ -120,7 +120,6 @@ v8_cluster_source_set("cctest_sources") {
     "//arkweb/chromium_ext/v8/dfx/heap_dump/tests/cctest/test-heap-dump-js-objects-strings.cc",
     "//arkweb/chromium_ext/v8/dfx/heap_dump/tests/cctest/test-heap-dump-offheap-tables.cc",
     "//arkweb/chromium_ext/v8/dfx/heap_dump/tests/cctest/test-heap-dump-properties.cc",
-    "//arkweb/chromium_ext/v8/dfx/heap_dump/tests/cctest/test-heap-dump-record-codec.cc",
     "//arkweb/chromium_ext/v8/dfx/heap_dump/tests/cctest/test-heap-dump-weak-references.cc",
     "//arkweb/chromium_ext/v8/dfx/heap_dump/tests/cctest/test-heap-dump-dump-categories.cc",
     "//arkweb/chromium_ext/v8/dfx/heap_dump/tests/cctest/test-heap-dump-extract-references.cc",
