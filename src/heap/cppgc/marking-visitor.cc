@@ -91,12 +91,14 @@ ConservativeMarkingVisitor::ConservativeMarkingVisitor(
 
 void ConservativeMarkingVisitor::VisitFullyConstructedConservatively(
     HeapObjectHeader& header) {
-  if (header.IsMarked<AccessMode::kAtomic>()) {
-    if (marking_state_.IsMarkedWeakContainer(header))
-      marking_state_.ReTraceMarkedWeakContainer(visitor_, header);
-    return;
+  if (!header.IsMarked<AccessMode::kAtomic>()) {
+    ConservativeTracingVisitor::VisitFullyConstructedConservatively(header);
   }
-  ConservativeTracingVisitor::VisitFullyConstructedConservatively(header);
+  // `IsMarkedWeakContainer` contains a lock which synchronizes with the
+  // concurrent marker.
+  if (marking_state_.IsMarkedWeakContainer(header)) {
+    marking_state_.ReTraceMarkedWeakContainer(visitor_, header);
+  }
 }
 
 void ConservativeMarkingVisitor::VisitInConstructionConservatively(
