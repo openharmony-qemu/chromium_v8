@@ -390,6 +390,9 @@ class V8_EXPORT_PRIVATE Scope : public NON_EXPORTED_BASE(ZoneObject) {
   bool private_name_lookup_skips_outer_class() const {
     return private_name_lookup_skips_outer_class_;
   }
+  void set_private_name_lookup_skips_outer_class(bool value) {
+    private_name_lookup_skips_outer_class_ = value;
+  }
 
   bool has_using_declaration() const { return has_using_declaration_; }
   bool has_await_using_declaration() const {
@@ -1365,6 +1368,7 @@ void Scope::RecordEvalCall() {
     GetDeclarationScope()->RecordDeclarationScopeEvalCall();
   }
   RecordInnerScopeEvalCall();
+  GetClosureScope()->RecordNeedsPrivateNameContextChainRecalc();
   // The eval contents might access "super" (if it's inside a function that
   // binds super).
   DeclarationScope* receiver_scope = GetReceiverScope();

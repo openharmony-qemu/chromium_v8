@@ -117,9 +117,11 @@ Scope::Scope(Zone* zone, Scope* outer_scope, ScopeType scope_type)
   DCHECK(!is_script_scope());
   SetDefaults();
   set_language_mode(outer_scope->language_mode());
-  private_name_lookup_skips_outer_class_ =
-      outer_scope->is_class_scope() &&
-      outer_scope->AsClassScope()->IsParsingHeritage();
+  if (outer_scope->is_class_scope() &&
+      outer_scope->AsClassScope()->IsParsingHeritage()) {
+    set_private_name_lookup_skips_outer_class(true);
+    outer_scope->GetClosureScope()->RecordNeedsPrivateNameContextChainRecalc();
+  }
   outer_scope_->AddInnerScope(this);
 }
 
@@ -171,6 +173,9 @@ DeclarationScope::DeclarationScope(Zone* zone, Scope* outer_scope,
       params_(4, zone) {
   DCHECK(!is_script_scope());
   SetDefaults();
+  if (V8_UNLIKELY(private_name_lookup_skips_outer_class())) {
+    RecordNeedsPrivateNameContextChainRecalc();
+  }
 }
 
 ModuleScope::ModuleScope(DeclarationScope* script_scope,
@@ -299,14 +304,7 @@ DeclarationScope::DeclarationScope(Zone* zone, ScopeType scope_type,
 
 Scope::Scope(Zone* zone, const AstRawString* catch_variable_name,
              MaybeAssignedFlag maybe_assigned, Handle<ScopeInfo> scope_info)
-    : outer_scope_(nullptr),
-      variables_(zone),
-      scope_info_(scope_info),
-      scope_type_(CATCH_SCOPE) {
-  SetDefaults();
-#ifdef DEBUG
-  already_resolved_ = true;
-#endif
+    : Scope(zone, CATCH_SCOPE, nullptr, scope_info) {
   // Cache the catch variable, even though it's also available via the
   // scope_info, as the parser expects that a catch scope always has the catch
   // variable as first and only variable.
@@ -900,9 +898,17 @@ Scope* Scope::FinalizeBlockScope() {
   if (inner_scope_ != nullptr) {
     Scope* scope = inner_scope_;
     scope->outer_scope_ = outer_scope();
+    if (private_name_lookup_skips_outer_class()) {
+      scope->set_private_name_lookup_skips_outer_class(true);
+      scope->GetClosureScope()->RecordNeedsPrivateNameContextChainRecalc();
+    }
     while (scope->sibling_ != nullptr) {
       scope = scope->sibling_;
       scope->outer_scope_ = outer_scope();
+      if (private_name_lookup_skips_outer_class()) {
+        scope->set_private_name_lookup_skips_outer_class(true);
+        scope->GetClosureScope()->RecordNeedsPrivateNameContextChainRecalc();
+      }
     }
     scope->sibling_ = outer_scope()->inner_scope_;
     outer_scope()->inner_scope_ = inner_scope_;
@@ -951,12 +957,14 @@ void Scope::Snapshot::Reparent(DeclarationScope* new_parent) {
     for (; inner_scope->sibling() != top_inner_scope_;
          inner_scope = inner_scope->sibling()) {
       inner_scope->outer_scope_ = new_parent;
+      inner_scope->set_private_name_lookup_skips_outer_class(false);
       if (inner_scope->inner_scope_calls_eval_) {
         new_parent->inner_scope_calls_eval_ = true;
       }
       DCHECK_NE(inner_scope, new_parent);
     }
     inner_scope->outer_scope_ = new_parent;
+    inner_scope->set_private_name_lookup_skips_outer_class(false);
     if (inner_scope->inner_scope_calls_eval_) {
       new_parent->inner_scope_calls_eval_ = true;
     }
@@ -1404,7 +1412,12 @@ bool DeclarationScope::AllocateVariables(ParseInfo* info) {
   }
 
   // Don't allocate variables of preparsed scopes.
-  if (!was_lazily_parsed()) AllocateVariablesRecursively();
+  if (!was_lazily_parsed()) {
+    AllocateVariablesRecursively();
+    if (needs_private_name_context_chain_recalc()) {
+      RecalcPrivateNameContextChain();
+    }
+  }
 
   return true;
 }
@@ -2827,10 +2840,6 @@ void DeclarationScope::AllocateScopeInfos(ParseInfo* parse_info,
   if (scope->outer_scope_ != nullptr) {
     DCHECK((std::is_same_v<Isolate, v8::internal::Isolate>));
     outer_scope = scope->outer_scope_->scope_info_;
-  }
-
-  if (scope->needs_private_name_context_chain_recalc()) {
-    scope->RecalcPrivateNameContextChain();
   }
 
   Tagged<WeakFixedArray> infos = script->infos();
