@@ -187,7 +187,12 @@ class WasmModuleCompilation::Impl {
 
     streaming_decoder_->InitializeIsolateSpecificInfo(
         reinterpret_cast<i::Isolate*>(isolate));
-    streaming_decoder_->Finish(caching_callback);
+    // `WasmModuleCompilation` invokes a C++ callback with the compiled
+    // `WasmModuleObject` without resolving JS promises or instantiating the
+    // module, and Node.js (`DeserializeWasmModule`) relies on synchronous
+    // completion when cached module bytes are accepted.
+    streaming_decoder_->Finish(caching_callback,
+                               /*can_finish_synchronously=*/true);
   }
 
   void Abort() { streaming_decoder_->Abort(); }

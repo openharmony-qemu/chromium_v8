@@ -44,8 +44,8 @@ class V8_EXPORT_PRIVATE SyncStreamingDecoder final : public StreamingDecoder {
     has_compiled_module_bytes_ = true;
   }
 
-  void Finish(
-      const WasmStreaming::ModuleCachingCallback& caching_callback) override {
+  void Finish(const WasmStreaming::ModuleCachingCallback& caching_callback,
+              bool can_finish_synchronously) override {
     // We copy all received chunks into one byte buffer.
     base::OwnedVector<const uint8_t> bytes_copy;
     {
