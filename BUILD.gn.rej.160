@@ -19,3 +19,19 @@ diff a/BUILD.gn b/BUILD.gn	(rejected hunks)
    if (v8_enable_system_instrumentation) {
      defines += [ "V8_ENABLE_SYSTEM_INSTRUMENTATION" ]
    }
+diff a/BUILD.gn b/BUILD.gn	(rejected hunks)
+@@ -8489,6 +8496,14 @@ if (current_toolchain == v8_snapshot_toolchain) {
+       ":disable_icf",
+     ]
+ 
++    if (use_llvm_backend) {
++      if (v8_current_cpu == "arm64" && !target_is_simulator) {
++        sources += llvm_backend_ext_sources
++        configs += [ "//arkweb/chromium_ext/v8:lib_llvm_for_v8_config", ]
++        cflags = [ "-DV8_USE_LLVM_BACKEND" ]
++      }
++    }
++
+     deps = [
+       ":v8_base_without_compiler",
+       ":v8_compiler_for_mksnapshot",
