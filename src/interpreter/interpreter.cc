@@ -175,6 +175,9 @@ InterpreterCompilationJob::Status InterpreterCompilationJob::ExecuteJobImpl() {
             RuntimeCallStats::kThreadSpecific);
   // TODO(lpy): add support for background compilation RCS trace.
   TRACE_EVENT(TRACE_DISABLED_BY_DEFAULT("v8.compile"), "V8.CompileIgnition");
+#ifdef OHOS_JS_ENGINE
+  auto trace = HiTrace("RCS_v8.compile_V8.CompileIgnition");
+#endif
 
   // Print AST if flag is enabled. Note, if compiling on a background thread
   // then ASTs from different functions may be intersperse when printed.
@@ -240,6 +243,9 @@ InterpreterCompilationJob::Status InterpreterCompilationJob::FinalizeJobImpl(
             RuntimeCallCounterId::kCompileIgnitionFinalization);
   TRACE_EVENT(TRACE_DISABLED_BY_DEFAULT("v8.compile"),
               "V8.CompileIgnitionFinalization");
+#ifdef OHOS_JS_ENGINE
+  auto trace = HiTrace("RCS_v8.compile_V8.CompileIgnitionFinalization");
+#endif
   return DoFinalizeJobImpl(shared_info, isolate);
 }
 
@@ -249,6 +255,9 @@ InterpreterCompilationJob::Status InterpreterCompilationJob::FinalizeJobImpl(
             RuntimeCallStats::kThreadSpecific);
   TRACE_EVENT(TRACE_DISABLED_BY_DEFAULT("v8.compile"),
               "V8.CompileIgnitionFinalization");
+#ifdef OHOS_JS_ENGINE
+  auto trace = HiTrace("RCS_v8.compile_V8.CompileIgnitionFinalization");
+#endif
   return DoFinalizeJobImpl(shared_info, isolate);
 }
 
