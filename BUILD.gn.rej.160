@@ -35,3 +35,15 @@ diff a/BUILD.gn b/BUILD.gn	(rejected hunks)
      deps = [
        ":v8_base_without_compiler",
        ":v8_compiler_for_mksnapshot",
+diff a/BUILD.gn b/BUILD.gn	(rejected hunks)
+@@ -7438,6 +7470,10 @@ group("v8_base") {
+     ":v8_base_without_compiler",
+     ":v8_compiler",
+   ]
++
++  if(is_component_build) {
++    deps = [ "//base" ]
++  }
+ }
+ 
+ v8_source_set("torque_base") {
