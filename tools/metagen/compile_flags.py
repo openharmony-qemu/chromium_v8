@@ -179,6 +179,11 @@ def get_compile_args_from_gn_desc(build_dir: str, target_label: str,
   with tempfile.TemporaryDirectory(dir=os.path.dirname(build_dir)) as tmp_dir:
     shutil.copyfile(
         os.path.join(build_dir, "args.gn"), os.path.join(tmp_dir, "args.gn"))
+    # ArkWeb's GN args can enable prebuild targets that import this file.
+    arkweb_prebuild = os.path.join(build_dir, "arkweb_prebuild.gni")
+    if os.path.isfile(arkweb_prebuild):
+      shutil.copyfile(arkweb_prebuild,
+                      os.path.join(tmp_dir, "arkweb_prebuild.gni"))
     if sys.platform == "darwin":
       sdk_links = os.path.join(build_dir, "xcode_links")
       if os.path.isdir(sdk_links):
