@@ -150,6 +150,18 @@
 // Has to be the last include (doesn't have include guards):
 #include "src/objects/object-macros.h"
 
+#ifdef OH_ENABLE_RESTRACE
+#include "../../../arkweb/chromium_ext/v8/restrace.h"
+#endif
+
+#if defined(OH_ENABLE_HEAP_DUMP) && defined(USING_OHOS)
+#include "arkweb/chromium_ext/v8/dfx/heap_dump/heap-dump.h"
+#endif
+
+#ifdef V8_ENABLE_OHOS_OOM_MONITOR
+#include "arkweb/chromium_ext/v8/dfx/oom_mojom/v8-oom-reporter.h"
+#endif
+
 namespace v8::internal {
 
 class Heap::AllocationTrackerForDebugging final
@@ -1374,6 +1386,12 @@ void Heap::CollectAllAvailableGarbage(GarbageCollectionReason gc_reason) {
       v8_flags.heap_snapshot_on_oom && !isolate()->has_active_deserializer()) {
     heap_profiler()->WriteSnapshotToDiskAfterGC();
   }
+#if defined(OH_ENABLE_HEAP_DUMP) && defined(USING_OHOS)
+  if (gc_reason == GarbageCollectionReason::kLastResort &&
+      v8_flags.heap_dump_on_oom) {
+    dfx::DumpHeapAfterOOM(this);
+  }
+#endif
 
   collection_barrier_->ResumeThreadsAwaitingCollection(
       RequestedGCKind::kLastResort);
@@ -3079,6 +3097,10 @@ void Heap::OnMoveEvent(Tagged<HeapObject> source, Tagged<HeapObject> target,
                                      size_in_bytes,
                                      /*is_embedder_object=*/false);
   }
+#ifdef OH_ENABLE_RESTRACE
+  OH_RESTRACE_MOVE(reinterpret_cast<void*>(source.address()),
+                   reinterpret_cast<void*>(target.address()), size_in_bytes);
+#endif
   for (auto& tracker : allocation_trackers_) {
     tracker->MoveEvent(source.address(), target.address(), size_in_bytes);
   }
@@ -3529,6 +3551,18 @@ void Heap::CheckIneffectiveMarkCompact(size_t old_generation_size,
         !isolate()->has_active_deserializer()) {
       heap_profiler()->WriteSnapshotToDiskAfterGC();
     }
+#if defined(OH_ENABLE_HEAP_DUMP) && defined(USING_OHOS)
+    if (v8_flags.heap_dump_on_oom) {
+      dfx::DumpHeapAfterOOM(this);
+    }
+#endif
+#ifdef V8_ENABLE_OHOS_OOM_MONITOR
+    InvokeOOMMonitorCallback("Ineffective mark-compacts near heap limit",
+                             V8::kHeapOOM);
+#endif
+#ifdef OHOS_JS_ENGINE
+    InvokeJSVMOOMCallback("Ineffective mark-compacts near heap limit");
+#endif
     FatalProcessOutOfMemory("Ineffective mark-compacts near heap limit");
   }
 }

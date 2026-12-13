@@ -29,3 +29,15 @@ index 54acf332c6b51f83785392e8ddaf376aee143a3e..17e9af8bdc08d1173fd7c2db54fe3527
      "heap/test-alloc.cc",
      "heap/test-array-buffer-sweeper.cc",
      "heap/test-compaction.cc",
+diff --git a/test/cctest/BUILD.gn b/test/cctest/BUILD.gn
+index 17e9af8bdc08d1173fd7c2db54fe3527ae48b05d..8f9cdddf3ba2255f5be3e86a7b76025ac7bb4c99 100644
+--- a/test/cctest/BUILD.gn
++++ b/test/cctest/BUILD.gn
+@@ -4,6 +4,7 @@
+ 
+ import("../../gni/cluster_build.gni")
+ import("../../gni/v8.gni")
++import("//arkweb/chromium_ext/v8/dfx/heap_dump/heap-dump.gni")
+ 
+ v8_executable("cctest") {
+   testonly = true

@@ -1253,6 +1253,7 @@ class V8_EXPORT_PRIVATE Isolate final : private HiddenFactory {
     name##_ = value;                                              \
   }
   ISOLATE_INIT_LIST(GLOBAL_ACCESSOR)
+  ISOLATE_INIT_LIST_JS_ENGINE(GLOBAL_ACCESSOR)
 #undef GLOBAL_ACCESSOR
 
   inline MicrotaskQueue* default_microtask_queue() const;
@@ -2226,6 +2227,11 @@ class V8_EXPORT_PRIVATE Isolate final : private HiddenFactory {
   }
 #endif  // V8_ENABLE_ETW_STACK_WALKING
 
+#if defined(OHOS_MEM_USAGE_REPORT)
+  void SetMURCallback(MURCallback callback);
+  bool RunMURCallback(int id);
+#endif  // OHOS_MEM_USAGE_REPORT
+
   void SetIsLoading(bool is_loading);
   void SetIsInputHandling(bool is_input_handling);
 
@@ -2736,6 +2742,9 @@ class V8_EXPORT_PRIVATE Isolate final : private HiddenFactory {
   Bootstrapper* bootstrapper_ = nullptr;
   TieringManager* tiering_manager_ = nullptr;
   CompilationCache* compilation_cache_ = nullptr;
+#ifdef OHOS_JS_ENGINE
+  EnumTimesCache* enum_times_cache_ = nullptr;
+#endif
   std::shared_ptr<Counters> async_counters_;
   base::RecursiveMutex break_access_;
   base::Mutex feedback_vector_access_;
@@ -2896,6 +2905,7 @@ class V8_EXPORT_PRIVATE Isolate final : private HiddenFactory {
 
 #define GLOBAL_BACKING_STORE(type, name, initialvalue) type name##_;
   ISOLATE_INIT_LIST(GLOBAL_BACKING_STORE)
+  ISOLATE_INIT_LIST_JS_ENGINE(GLOBAL_BACKING_STORE)
 #undef GLOBAL_BACKING_STORE
 
 #define GLOBAL_ARRAY_BACKING_STORE(type, name, length) type name##_[length];
@@ -2909,6 +2919,7 @@ class V8_EXPORT_PRIVATE Isolate final : private HiddenFactory {
 #define ISOLATE_FIELD_OFFSET(type, name, ignored) \
   static const intptr_t name##_debug_offset_;
   ISOLATE_INIT_LIST(ISOLATE_FIELD_OFFSET)
+  ISOLATE_INIT_LIST_JS_ENGINE(ISOLATE_FIELD_OFFSET)
   ISOLATE_INIT_ARRAY_LIST(ISOLATE_FIELD_OFFSET)
 #undef ISOLATE_FIELD_OFFSET
 #endif
@@ -3116,6 +3127,10 @@ class V8_EXPORT_PRIVATE Isolate final : private HiddenFactory {
 #ifdef V8_ENABLE_CHECKS
   base::ThreadId current_thread_id_ = base::ThreadId::Invalid();
   int current_thread_counter_ = 0;
+#endif
+
+#ifdef V8_ENABLE_OHOS_ASYNC_STACK
+  std::unordered_map<int, uint64_t> promise_to_dfx_async_id_;
 #endif
 
   bool is_frozen_ = false;

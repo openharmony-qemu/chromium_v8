@@ -162,6 +162,14 @@ void WriteHeader(Writer* writer, WasmEnabledFeatures enabled_features,
   DCHECK_EQ(MeasureHeader(compile_imports), writer->bytes_written());
 }
 
+#ifdef OHOS_JS_ENGINE
+void WriteCacheLength(base::Vector<uint8_t> buffer, size_t size) {
+  Writer code_cache_write(buffer);
+  code_cache_write.Skip(WasmSerializer::kCacheLengthOffset);
+  code_cache_write.Write(static_cast<uint32_t>(size));
+}
+#endif
+
 // On Intel, call sites are encoded as a displacement. For linking and for
 // serialization/deserialization, we want to store/retrieve a tag (the function
 // index). On Intel, that means accessing the raw displacement.
@@ -340,7 +348,11 @@ class V8_EXPORT_PRIVATE NativeModuleSerializer {
   NativeModuleSerializer& operator=(const NativeModuleSerializer&) = delete;
 
   size_t Measure();
+#ifdef OHOS_JS_ENGINE
+  bool Write(Writer* writer, base::Vector<uint8_t> buffer);
+#else
   bool Write(Writer* writer);
+#endif
 
  private:
   size_t MeasureCode(const WasmCode*);
