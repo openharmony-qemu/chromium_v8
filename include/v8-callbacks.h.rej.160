@@ -1,0 +1,11 @@
+diff a/include/v8-callbacks.h b/include/v8-callbacks.h	(rejected hunks)
+@@ -8,6 +8,9 @@
+ #include <stddef.h>
+ 
+ #include <functional>
++#ifdef OHOS_JS_ENGINE
++#include <sstream>
++#endif
+ #include <string>
+ 
+ #include "cppgc/common.h"

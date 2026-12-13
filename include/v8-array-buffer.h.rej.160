@@ -1,0 +1,28 @@
+diff a/include/v8-array-buffer.h b/include/v8-array-buffer.h	(rejected hunks)
+@@ -138,7 +138,7 @@ using BackingStoreDeleterCallback = void (*)(void* data, size_t length,
+ /**
+  * An instance of the built-in ArrayBuffer constructor (ES6 draft 15.13.5).
+  */
+-class V8_EXPORT ArrayBuffer : public Object {
++class V8_EXPORT JSVM_EXPORT ArrayBuffer : public Object {
+  public:
+   /**
+    * A thread-safe allocator that V8 uses to allocate |ArrayBuffer|'s memory.
+@@ -440,7 +440,7 @@ class V8_EXPORT ArrayBuffer : public Object {
+  * A base class for an instance of one of "views" over ArrayBuffer,
+  * including TypedArrays and DataView (ES6 draft 15.13).
+  */
+-class V8_EXPORT ArrayBufferView : public Object {
++class V8_EXPORT JSVM_EXPORT ArrayBufferView : public Object {
+  public:
+   /**
+    * Returns underlying ArrayBuffer.
+@@ -501,7 +501,7 @@ class V8_EXPORT ArrayBufferView : public Object {
+ /**
+  * An instance of DataView constructor (ES6 draft 15.13.7).
+  */
+-class V8_EXPORT DataView : public ArrayBufferView {
++class V8_EXPORT JSVM_EXPORT DataView : public ArrayBufferView {
+  public:
+   static Local<DataView> New(Local<ArrayBuffer> array_buffer,
+                              size_t byte_offset, size_t length);

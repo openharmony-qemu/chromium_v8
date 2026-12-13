@@ -245,6 +245,15 @@ using OOMErrorCallbackWithData = void (*)(const char* location,
                                           const OOMDetails& details,
                                           void* data);
 
+#ifdef OHOS_JS_ENGINE
+// heap_stat: JSON string containing heap statistics from Heap::DumpJSONHeapStatistics.
+// The lifetime of heap_stat is within this callback; do not store or use it after the callback returns.
+using OOMErrorCallbackWithIsolate = void (*)(Isolate* isolate,
+                                             const char* location,
+                                             const OOMDetails& details,
+                                             const char* heap_stat);
+#endif
+
 using MessageCallback = void (*)(Local<Message> message, Local<Value> data);
 
 // --- Tracing ---
@@ -569,6 +578,10 @@ struct FilterETWSessionByURLResult {
 using FilterETWSessionByURL2Callback = FilterETWSessionByURLResult (*)(
     Local<Context> context, const std::string& etw_filter_payload);
 #endif  // V8_OS_WIN
+
+#if defined(OHOS_MEM_USAGE_REPORT)
+using MURCallback = bool (*)(Local<Context> context, int id);
+#endif // OHOS_MEM_USAGE_REPORT
 
 }  // namespace v8
 
