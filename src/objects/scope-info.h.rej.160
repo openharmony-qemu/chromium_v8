@@ -1,0 +1,11 @@
+diff a/src/objects/scope-info.h b/src/objects/scope-info.h	(rejected hunks)
+@@ -93,6 +93,9 @@ V8_OBJECT class ScopeInfo : public HeapObject {
+   using IsWrappedFunctionBit = IsHiddenBit::Next<bool, 1>;
+   using HasContextCellsBit = IsWrappedFunctionBit::Next<bool, 1>;
+   using IsHoistedInContextBit = HasContextCellsBit::Next<bool, 1>;
++#ifdef OHOS_JS_ENGINE
++  using HasNeverHideBaseStdHintBit = IsHoistedInContextBit::Next<bool, 1>;
++#endif
+ 
+   DECL_PRINTER(ScopeInfo)
+   DECL_VERIFIER(ScopeInfo)
