@@ -1,0 +1,12 @@
+diff a/src/init/bootstrapper.cc b/src/init/bootstrapper.cc	(rejected hunks)
+@@ -86,6 +86,10 @@
+ #include "src/snapshot/snapshot.h"
+ #include "src/zone/zone-hashmap.h"
+ 
++#ifdef V8_ENABLE_LONGQUE_API
++#include "../../../arkweb/chromium_ext/v8/builtins-longque.h"
++#endif  // V8_ENABLE_LONGQUE_API
++
+ #ifdef V8_FUZZILLI
+ #include "src/fuzzilli/fuzzilli.h"
+ #endif
