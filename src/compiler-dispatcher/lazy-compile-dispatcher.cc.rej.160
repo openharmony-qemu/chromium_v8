@@ -10,3 +10,14 @@ diff a/src/compiler-dispatcher/lazy-compile-dispatcher.cc b/src/compiler-dispatc
  namespace v8 {
  namespace internal {
  
+diff a/src/compiler-dispatcher/lazy-compile-dispatcher.cc b/src/compiler-dispatcher/lazy-compile-dispatcher.cc	(rejected hunks)
+@@ -428,6 +437,9 @@ void LazyCompileDispatcher::DoBackgroundWork(JobDelegate* delegate) {
+ 
+   TRACE_EVENT(TRACE_DISABLED_BY_DEFAULT("v8.compile"),
+               "V8.LazyCompileDispatcherDoBackgroundWork");
++#ifdef OHOS_JS_ENGINE
++  auto trace = HiTrace("RCS_v8.compile_V8.LazyCompileDispatcherDoBackgroundWork");
++#endif
+ 
+   LocalIsolate isolate(isolate_, ThreadKind::kBackground);
+   UnparkedScope unparked_scope(&isolate);
