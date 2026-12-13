@@ -222,6 +222,9 @@ V8_OBJECT class ScopeInfo : public HeapObject {
   inline bool HasSimpleParameters() const;
 
   inline bool HasContextCells() const;
+#ifdef OHOS_JS_ENGINE
+  inline bool HasNeverHideBaseStdHint() const;
+#endif
 
   inline bool is_hoisted_in_context() const;
 
