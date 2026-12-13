@@ -18,6 +18,9 @@ void FlushInstructionCache(void* start, size_t size) {
 
   TRACE_EVENT(TRACE_DISABLED_BY_DEFAULT("v8.compile"), "FlushInstructionCache",
               "start", start, "size", size);
+#ifdef OHOS_JS_ENGINE
+  auto trace = HiTrace("RCS_v8.compile_FlushInstructionCache");
+#endif
 
 #if defined(USE_SIMULATOR)
   base::MutexGuard lock_guard(Simulator::i_cache_mutex());
