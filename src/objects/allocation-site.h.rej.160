@@ -9,3 +9,15 @@ diff a/src/objects/allocation-site.h b/src/objects/allocation-site.h	(rejected h
  
    // Contains either a Smi-encoded bitfield or a boilerplate. If it's a Smi the
    // AllocationSite is for a constructed Array.
+diff a/src/objects/allocation-site.h b/src/objects/allocation-site.h	(rejected hunks)
+@@ -176,6 +176,10 @@ V8_OBJECT class AllocationSiteWithWeakNext : public AllocationSite {
+   template <typename T>
+   friend struct WeakListVisitor;
+   friend class V8HeapExplorer;
++#ifdef OH_ENABLE_HEAP_TRANSLATE
++  friend class dfx::ObjectTranslator;
++  friend class dfx::ObjectDetailVisitor;
++#endif
+ 
+   TaggedMember<UnionOf<Undefined, AllocationSiteWithWeakNext>> weak_next_;
+ } V8_OBJECT_END;
