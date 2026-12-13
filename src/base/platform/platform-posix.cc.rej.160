@@ -1,0 +1,10 @@
+diff a/src/base/platform/platform-posix.cc b/src/base/platform/platform-posix.cc	(rejected hunks)
+@@ -875,7 +971,7 @@ OS::MemoryMappedFile* OS::MemoryMappedFile::open(const char* name,
+             flags = MAP_SHARED;
+           }
+           void* const memory =
+-              mmap(OS::GetRandomMmapAddr(), size, prot, flags, fileno(file), 0);
++              InlineMmap(OS::GetRandomMmapAddr(), size, prot, flags, fileno(file), 0);
+           if (memory != MAP_FAILED) {
+             return new PosixMemoryMappedFile(file, memory, size);
+           }
