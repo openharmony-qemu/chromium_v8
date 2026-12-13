@@ -1,7 +1,5 @@
 diff a/src/objects/string.h b/src/objects/string.h	(rejected hunks)
-@@ -1121,10 +1127,13 @@ V8_OBJECT class ThinString : public String {
-   friend class maglev::MaglevAssembler;
-   friend class maglev::CheckedInternalizedString;
+@@ -1175,6 +1175,9 @@ V8_OBJECT class ThinString : public String {
    friend class compiler::AccessBuilder;
    friend class FullStringForwardingTableCleaner;
    friend class TorqueGeneratedThinStringAsserts;
@@ -11,5 +9,3 @@ diff a/src/objects/string.h b/src/objects/string.h	(rejected hunks)
  
    friend Tagged<String> String::GetUnderlying() const;
  
-   TaggedMember<String> actual_;
- } V8_OBJECT_END;
