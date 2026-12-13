@@ -1702,6 +1702,17 @@ void Heap::CheckHeapLimitReached() {
           !isolate()->has_active_deserializer()) {
         heap_profiler()->WriteSnapshotToDiskAfterGC();
       }
+#if defined(OH_ENABLE_HEAP_DUMP) && defined(USING_OHOS)
+      if (v8_flags.heap_dump_on_oom) {
+        dfx::DumpHeapAfterOOM(this);
+      }
+#endif
+#ifdef V8_ENABLE_OHOS_OOM_MONITOR
+      InvokeOOMMonitorCallback("Reached heap limit", V8::kHeapOOM);
+#endif
+#ifdef OHOS_JS_ENGINE
+      InvokeJSVMOOMCallback("Reached heap limit");
+#endif
       FatalProcessOutOfMemory("Reached heap limit");
     }
   }
