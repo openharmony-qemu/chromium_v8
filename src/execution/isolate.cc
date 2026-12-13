@@ -4930,6 +4930,7 @@ Isolate::Isolate(IsolateGroup* isolate_group)
 #define ISOLATE_INIT_EXECUTE(type, name, initial_value) \
   name##_ = (initial_value);
   ISOLATE_INIT_LIST(ISOLATE_INIT_EXECUTE)
+  ISOLATE_INIT_LIST_JS_ENGINE(ISOLATE_INIT_EXECUTE)
 #undef ISOLATE_INIT_EXECUTE
 
 #define ISOLATE_INIT_ARRAY_EXECUTE(type, name, length) \
@@ -5491,7 +5492,10 @@ Isolate::~Isolate() {
   compilation_cache_ = nullptr;
   delete bootstrapper_;
   bootstrapper_ = nullptr;
-
+#ifdef OHOS_JS_ENGINE
+  delete enum_times_cache_;
+  enum_times_cache_ = nullptr;
+#endif
   delete thread_manager_;
   thread_manager_ = nullptr;
 
@@ -7180,6 +7184,7 @@ int Isolate::GenerateIdentityHash(uint32_t mask) {
 #define ISOLATE_FIELD_OFFSET(type, name, ignored) \
   const intptr_t Isolate::name##_debug_offset_ = OFFSET_OF(Isolate, name##_);
 ISOLATE_INIT_LIST(ISOLATE_FIELD_OFFSET)
+ISOLATE_INIT_LIST_JS_ENGINE(ISOLATE_FIELD_OFFSET)
 ISOLATE_INIT_ARRAY_LIST(ISOLATE_FIELD_OFFSET)
 #undef ISOLATE_FIELD_OFFSET
 #endif
@@ -8796,3 +8801,7 @@ void Isolate::MarkContextSlotNotAssignedIsUnreliable() {
 
 }  // namespace internal
 }  // namespace v8
+
+#ifdef V8_ENABLE_OHOS_ASYNC_STACK
+#include "arkweb/chromium_ext/v8/dfx/async_stack/isolate.cpp"
+#endif

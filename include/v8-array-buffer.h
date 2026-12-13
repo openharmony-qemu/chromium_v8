@@ -47,7 +47,7 @@ enum class BackingStoreOnFailureMode { kReturnNull, kOutOfMemory };
  * default. Use Isolate::CreateParams::array_buffer_allocator_shared when
  * creating the Isolate to make it hold a reference to the allocator itself.
  */
-class V8_EXPORT BackingStore : public v8::internal::BackingStoreBase {
+class V8_EXPORT JSVM_EXPORT BackingStore : public v8::internal::BackingStoreBase {
  public:
   ~BackingStore();
 
@@ -258,7 +258,7 @@ class V8_EXPORT ArrayBuffer : public ArrayBufferBase {
    * Note that it is unsafe to call back into V8 from any of the allocator
    * functions.
    */
-  class V8_EXPORT Allocator {
+  class V8_EXPORT JSVM_EXPORT Allocator {
    public:
     virtual ~Allocator() = default;
 

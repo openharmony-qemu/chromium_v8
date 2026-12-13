@@ -27,6 +27,10 @@
 #include "src/objects/objects-inl.h"
 #include "src/utils/ostreams.h"
 
+#ifdef OH_ENABLE_RESTRACE
+#include "../../../arkweb/chromium_ext/v8/restrace.h"
+#endif
+
 namespace v8 {
 namespace internal {
 

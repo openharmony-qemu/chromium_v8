@@ -1,0 +1,15 @@
+diff a/src/wasm/wasm-serialization.cc b/src/wasm/wasm-serialization.cc	(rejected hunks)
+@@ -130,8 +130,13 @@ class Reader {
+ };
+ 
+ size_t MeasureHeader(const CompileTimeImports& compile_imports) {
++#ifdef OHOS_JS_ENGINE
++  return 6 * kUInt32Size +  // magic number, version hash, cpu features, flags
++                            // hash, enabled features, wasm cache length
++#else
+   return 5 * kUInt32Size +  // magic number, version hash, cpu features, flags
+                             // hash, enabled features
++#endif
+          sizeof(typename CompileTimeImportFlags::StorageType) +
+          sizeof(uint32_t) +  // length of constants_module.
+          compile_imports.constants_module().size();

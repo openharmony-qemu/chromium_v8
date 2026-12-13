@@ -187,7 +187,7 @@ constexpr bool RuntimeFunctionFullNameCanTriggerGC(
   }                                                                        \
                                                                            \
   static InternalType __RT_impl_##Name(RuntimeArguments args, Isolate* isolate)
-
+#endif
 #ifdef DEBUG
 #define BUILTIN_CONVERT_RESULT(x) (isolate->VerifyBuiltinsResult(x)).ptr()
 #define BUILTIN_CONVERT_RESULT_PAIR(x) isolate->VerifyBuiltinsResult(x)
