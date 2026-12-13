@@ -47,3 +47,18 @@ diff a/BUILD.gn b/BUILD.gn	(rejected hunks)
  }
  
  v8_source_set("torque_base") {
+diff a/BUILD.gn b/BUILD.gn	(rejected hunks)
+@@ -601,6 +602,13 @@ assert(!v8_verify_torque_generation_invariance || !v8_use_metagen,
+        "v8_verify_torque_generation_invariance requires " +
+            "v8_use_metagen=false.")
+ 
++declare_args() {
++  # Enable jit memroy W^X protection.
++  v8_enable_jitfort = false
++
++  v8_enable_hitrace_runtime_call_stats = v8_enable_ohos_js_engine
++}
++
+ # Derived defaults.
+ if (v8_logging_level == "") {
+   if (v8_enable_verification_features || v8_dcheck_always_on) {

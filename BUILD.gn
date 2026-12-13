@@ -22,6 +22,7 @@ import("//third_party/icu/config.gni")
 import("gni/cluster_build.gni")
 import("gni/snapshot_toolchain.gni")
 import("gni/v8.gni")
+import("//arkweb/chromium_ext/v8/dfx/heap_dump/heap-dump.gni")
 
 if (is_clang) {
   import("//build/config/clang/clang.gni")
@@ -1817,6 +1818,9 @@ config("features") {
   }
   if (v8_x64_16byte_stack_alignment) {
     defines += [ "V8_X64_16BYTE_STACK_ALIGNMENT" ]
+  }
+  if (is_ohos && v8_enable_jitfort) {
+    defines += [ "V8_ENABLE_JITFORT" ]
   }
 }
 
@@ -7491,6 +7495,13 @@ v8_cluster_source_set("v8_base_without_compiler") {
       "src/diagnostics/etw-isolate-operations-win.cc",
       "src/diagnostics/etw-jit-metadata-win.cc",
       "src/diagnostics/etw-jit-win.cc",
+    ]
+  }
+
+  if (v8_enable_jitfort) {
+    sources += [
+      "//arkweb/chromium_ext/v8/src/base/platform/jitfort.h",
+      "//arkweb/chromium_ext/v8/src/base/platform/jitfort.cc",
     ]
   }
 
