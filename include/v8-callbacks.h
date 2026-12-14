@@ -8,6 +8,9 @@
 #include <stddef.h>
 
 #include <functional>
+#ifdef OHOS_JS_ENGINE
+#include <sstream>
+#endif
 #include <string>
 #include <string_view>
 
