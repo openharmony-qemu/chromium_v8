@@ -241,7 +241,7 @@ class V8_EXPORT ArrayBufferBase : public Object {
 /**
  * An instance of the built-in ArrayBuffer constructor (ES6 draft 15.13.5).
  */
-class V8_EXPORT ArrayBuffer : public ArrayBufferBase {
+class V8_EXPORT JSVM_EXPORT ArrayBuffer : public ArrayBufferBase {
  public:
   /**
    * A thread-safe allocator that V8 uses to allocate |ArrayBuffer|'s memory.
@@ -469,7 +469,7 @@ class V8_EXPORT ArrayBuffer : public ArrayBufferBase {
  * A base class for an instance of one of "views" over ArrayBuffer,
  * including TypedArrays and DataView (ES6 draft 15.13).
  */
-class V8_EXPORT ArrayBufferView : public Object {
+class V8_EXPORT JSVM_EXPORT ArrayBufferView : public Object {
  public:
   /**
    * Returns underlying ArrayBuffer or SharedArrayBuffer.
@@ -530,7 +530,7 @@ class V8_EXPORT ArrayBufferView : public Object {
 /**
  * An instance of DataView constructor (ES6 draft 15.13.7).
  */
-class V8_EXPORT DataView : public ArrayBufferView {
+class V8_EXPORT JSVM_EXPORT DataView : public ArrayBufferView {
  public:
   static Local<DataView> New(Local<ArrayBufferBase> array_buffer,
                              size_t byte_offset, size_t length);
