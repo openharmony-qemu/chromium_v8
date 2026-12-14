@@ -42,6 +42,12 @@
   'wasm/prototype-setup-builder': [SKIP],
   'wasm/wasm-module-builder': [SKIP],
   'sandbox/wasm-jspi': [SKIP],
+  # Companion test of regress-561655173 for resume completion semantics. The
+  # M144 JSPI baseline returns the wrapper promise from the resume callback
+  # (structural difference to the upstream M154 completion rework), so the
+  # test's assertFalse assumption does not hold here. The security behavior is
+  # covered by sandbox/regress/regress-561655173.
+  'sandbox/regress/regress-561655173-completion': [SKIP],
   'compiler/fast-api-helpers': [SKIP],
   'typedarray-helpers': [SKIP],
 

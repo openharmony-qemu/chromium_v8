@@ -1282,6 +1282,8 @@ SandboxTesting::FieldOffsetMap& SandboxTesting::GetFieldOffsetMap() {
         JSPromise::kReactionsOrResultOffset;
     fields[PROMISE_REACTION_TYPE]["fulfill_handler"] =
         offsetof(PromiseReaction, fulfill_handler_);
+    fields[PROMISE_REACTION_TYPE]["reject_handler"] =
+        offsetof(PromiseReaction, reject_handler_);
     fields[JS_FUNCTION_TYPE]["shared_function_info"] =
         JSFunction::kSharedFunctionInfoOffset;
     fields[CLASS_BOILERPLATE_TYPE]["instance_properties_template"] =
