@@ -83,6 +83,10 @@
 #include "src/snapshot/snapshot.h"
 #include "src/zone/zone-hashmap.h"
 
+#ifdef V8_ENABLE_LONGQUE_API
+#include "../../../arkweb/chromium_ext/v8/builtins-longque.h"
+#endif  // V8_ENABLE_LONGQUE_API
+
 #if defined(V8_REDLINE)
 #include "experimental/redline/d8/redline.h"  // nogncheck
 #elif defined(V8_FUZZILLI)
