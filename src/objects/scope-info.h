@@ -98,6 +98,9 @@ V8_OBJECT class ScopeInfo : public HeapObject {
     using IsWrappedFunctionBit = IsHiddenBit::Next<bool, 1>;
     using HasContextCellsBit = IsWrappedFunctionBit::Next<bool, 1>;
     using IsHoistedInContextBit = HasContextCellsBit::Next<bool, 1>;
+#ifdef OHOS_JS_ENGINE
+    using HasNeverHideBaseStdHintBit = IsHoistedInContextBit::Next<bool, 1>;
+#endif
 
     BIT_FIELD_GROUP_ACCESSORS(scope_type, ScopeTypeBits)
     BIT_FIELD_GROUP_ACCESSORS(sloppy_eval_can_extend_vars,
