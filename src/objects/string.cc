@@ -568,6 +568,16 @@ bool String::SupportsExternalization(v8::String::Encoding encoding) {
     return false;
   }
 
+  MemoryChunkMetadata* page =
+      MemoryChunk::FromHeapObject(Tagged(this))->MetadataNoIsolateCheck();
+  if (Isolate::FromHeap(page->heap())->is_executing_api_interrupt()) {
+    // Disallow externalizing strings during API interrupts. In-place
+    // externalization shrinks SeqStrings and changes their representation,
+    // which would invalidate cached StringPrepareForGetCodeUnit pointers in
+    // compiled Wasm loops.
+    return false;
+  }
+
   // Encoding changes are not supported.
   static_assert(kStringEncodingMask == 1 << 3);
   static_assert(v8::String::Encoding::ONE_BYTE_ENCODING == 1 << 3);

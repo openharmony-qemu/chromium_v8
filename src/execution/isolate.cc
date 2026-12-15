@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <fstream>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <sstream>
@@ -2042,6 +2043,8 @@ void Isolate::InvokeApiInterruptCallbacks() {
   struct ApiInterruptScope {
     explicit ApiInterruptScope(Isolate* isolate) : isolate_(isolate) {
       DCHECK_LE(0, isolate_->api_interrupt_depth_);
+      DCHECK_LT(isolate_->api_interrupt_depth_,
+                std::numeric_limits<int>::max());
       isolate_->api_interrupt_depth_++;
     }
     ~ApiInterruptScope() {
