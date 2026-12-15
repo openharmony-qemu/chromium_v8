@@ -648,6 +648,7 @@ uint8_t* CodeRange::RemapEmbeddedBuiltins(Isolate* isolate,
       }
     }
   }
+#endif
 
   if (V8_HEAP_USE_PTHREAD_JIT_WRITE_PROTECT ||
       V8_HEAP_USE_BECORE_JIT_WRITE_PROTECT || ThreadIsolation::Enabled() ||
