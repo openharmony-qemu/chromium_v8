@@ -14,6 +14,10 @@
 #include "src/sandbox/check.h"
 #include "src/utils/allocation.h"
 
+#ifdef OHOS_JS_ENGINE
+#include "../../../arkweb/chromium_ext/v8/trace.h"
+#endif
+
 namespace v8 {
 namespace internal {
 
