@@ -450,6 +450,9 @@ declare_args() {
   # as the backing store for all dictionary mode objects.
   v8_enable_swiss_name_dictionary = false
 
+  # Enable forin enum cache for slow properties
+  v8_enable_enum_cache_for_slow_properties = true
+
   # Add a lookup_table field to DescriptorArray.
   v8_add_descriptor_array_lookup_table = true
 
@@ -641,6 +644,13 @@ assert(v8_metagen_libclang_so == "" == (v8_metagen_libclang_bindings_dir == ""),
 assert(!v8_verify_torque_generation_invariance || !v8_use_metagen,
        "v8_verify_torque_generation_invariance requires " +
            "v8_use_metagen=false.")
+
+declare_args() {
+  # Enable jit memroy W^X protection.
+  v8_enable_jitfort = false
+
+  v8_enable_hitrace_runtime_call_stats = v8_enable_ohos_js_engine
+}
 
 declare_args() {
   # Checked-in headers let compilation start before the generators finish.
@@ -1711,6 +1721,9 @@ config("features") {
   }
   if (v8_enable_swiss_name_dictionary) {
     defines += [ "V8_ENABLE_SWISS_NAME_DICTIONARY" ]
+  }
+  if (v8_enable_enum_cache_for_slow_properties) {
+    defines += [ "V8_ENABLE_ENUM_CACHE_FOR_SLOW_PROPERTIES" ]
   }
   assert(!v8_enable_descriptor_array_lookup_table ||
              v8_add_descriptor_array_lookup_table,
@@ -7791,6 +7804,10 @@ group("v8_base") {
     ":v8_compiler",
   ]
 
+  if(is_component_build) {
+    deps = [ "//base" ]
+  }
+
   # Keep generator dependencies out of v8_base_without_compiler's compiles.
   if (v8_use_checked_in_generated_headers) {
     public_deps += [ ":torque_generated_definitions" ]
@@ -8862,6 +8879,14 @@ if (current_toolchain == v8_snapshot_toolchain) {
       ":internal_config",
       ":disable_icf",
     ]
+
+    if (use_llvm_backend) {
+      if (v8_current_cpu == "arm64" && !target_is_simulator) {
+        sources += llvm_backend_ext_sources
+        configs += [ "//arkweb/chromium_ext/v8:lib_llvm_for_v8_config", ]
+        cflags = [ "-DV8_USE_LLVM_BACKEND" ]
+      }
+    }
 
     deps = [
       ":torque_generated_definitions",

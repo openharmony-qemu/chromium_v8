@@ -316,6 +316,9 @@ BUILD_DISTRIBUTION_LINE = ""
 if RECLIENT_MODE:
   BUILD_DISTRIBUTION_LINE = "\nuse_remoteexec = true"
 
+# NIY(web):v8_enable_sandbox = true
+# v8_enable_i18n_support = true
+# v8_use_external_startup_data not set false
 RELEASE_ARGS_TEMPLATE = f"""\
 is_component_build = false
 is_debug = false
