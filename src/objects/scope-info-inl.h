@@ -30,6 +30,13 @@ bool ScopeInfo::HasSimpleParameters() const {
 
 bool ScopeInfo::HasContextCells() const { return flags().has_context_cells(); }
 
+#ifdef OHOS_JS_ENGINE
+bool ScopeInfo::HasNeverHideBaseStdHint() const {
+  DCHECK_EQ(scope_type(), WITH_SCOPE);
+  return HasNeverHideBaseStdHintBit::decode(flags());
+}
+#endif
+
 bool ScopeInfo::is_hoisted_in_context() const {
   return flags().is_hoisted_in_context();
 }
