@@ -1,15 +1,4 @@
 diff a/src/objects/allocation-site.h b/src/objects/allocation-site.h	(rejected hunks)
-@@ -144,6 +144,9 @@ V8_OBJECT class AllocationSite : public HeapObject {
-   friend class ArrayBuiltinsAssembler;
-   friend class ObjectBuiltinsAssembler;
-   friend class V8HeapExplorer;
-+#ifdef OH_ENABLE_HEAP_TRANSLATE
-+  friend class dfx::ObjectTranslator;
-+#endif
- 
-   // Contains either a Smi-encoded bitfield or a boilerplate. If it's a Smi the
-   // AllocationSite is for a constructed Array.
-diff a/src/objects/allocation-site.h b/src/objects/allocation-site.h	(rejected hunks)
 @@ -176,6 +176,10 @@ V8_OBJECT class AllocationSiteWithWeakNext : public AllocationSite {
    template <typename T>
    friend struct WeakListVisitor;
