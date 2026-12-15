@@ -349,6 +349,11 @@ Address JSDispatchTable::GetCodeAddress(JSDispatchHandle handle) {
   return ptr;
 }
 
+bool JSDispatchTable::IsFreelistOrUninitializedEntry(
+    JSDispatchHandle handle) const {
+  return at(HandleToIndex(handle)).IsFreelistOrUninitializedEntry();
+}
+
 uint16_t JSDispatchTable::GetParameterCount(JSDispatchHandle handle) {
   uint32_t index = HandleToIndex(handle);
   return at(index).GetParameterCount();
