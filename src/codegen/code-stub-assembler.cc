@@ -3610,6 +3610,12 @@ TNode<Float64T> CodeStubAssembler::LoadFixedDoubleArrayElement(
   CSA_DCHECK(this, IsOffsetInBounds(offset, LoadFixedArrayBaseLength(object),
                                     OFFSET_OF_DATA_START(FixedDoubleArray),
                                     HOLEY_DOUBLE_ELEMENTS));
+#if defined(OHOS_MEM_USAGE_REPORT) && defined(USING_OHOS_WEB)
+  CSA_MURCHECK(this,
+             IsOffsetInBounds(offset, LoadAndUntagFixedArrayBaseLength(object),
+                              OFFSET_OF_DATA_START(FixedDoubleArray),
+                              HOLEY_DOUBLE_ELEMENTS), 1);
+#endif // OHOS_MEM_USAGE_REPORT && USING_OHOS_WEB
   return LoadDoubleWithUndefinedAndHoleCheck(object, offset, if_undefined,
                                              if_hole, machine_type);
 }
