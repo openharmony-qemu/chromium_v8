@@ -1847,7 +1847,7 @@ std::optional<Node*> JSCreateLowering::TryAllocateFastLiteral(
       builder.Allocate(sizeof(HeapNumber), allocation);
       builder.Store(AccessBuilder::ForMap(), broker()->heap_number_map());
       builder.Store(AccessBuilder::ForHeapNumberValue(),
-                    jsgraph()->ConstantMaybeHole(number));
+                    jsgraph()->ConstantNoHole(number));
       value = effect = builder.Finish();
     } else {
       // It's fine to store the 'uninitialized' marker into a Smi field since
