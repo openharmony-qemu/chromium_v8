@@ -7702,6 +7702,28 @@ FilterETWSessionByURLResult Isolate::RunFilterETWSessionByURLCallback(
 
 #endif  // V8_ENABLE_ETW_STACK_WALKING
 
+#if defined(OHOS_MEM_USAGE_REPORT)
+void Isolate::SetMURCallback(MURCallback callback) {
+  mur_callback_ = callback;
+}
+
+bool Isolate::RunMURCallback(int id) {
+  if (!mur_callback_) {
+    return false;
+  }
+  if (!context().is_null()) {
+    v8::Local<v8::Context> context_mur =
+        Utils::Convert<v8::internal::NativeContext, v8::Context>(
+            native_context());
+    return mur_callback_(context_mur, id);
+  }
+  auto context = Handle<Context>::null();
+  v8::Local<v8::Context> context_mur =
+      Utils::Convert<v8::internal::Context, v8::Context>(context);
+  return mur_callback_(context_mur, id);
+}
+#endif  // OHOS_MEM_USAGE_REPORT
+
 void Isolate::SetCrashKeyStringCallbacks(
     AllocateCrashKeyStringCallback allocate_callback,
     SetCrashKeyStringCallback set_callback) {

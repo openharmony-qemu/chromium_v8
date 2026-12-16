@@ -17,6 +17,9 @@
 
 #if V8_OS_POSIX
 #include <errno.h>
+#ifdef USING_OHOS_WEB
+#include <sys/prctl.h>
+#endif
 #endif
 
 namespace cppgc {
@@ -51,6 +54,10 @@ void FreeMemoryRegion(PageAllocator& allocator,
   // Make sure pages returned to OS are unpoisoned.
   ASAN_UNPOISON_MEMORY_REGION(reserved_region.base(), reserved_region.size());
   allocator.FreePages(reserved_region.base(), reserved_region.size());
+#ifdef USING_OHOS_WEB
+  prctl(PR_SET_VMA, PR_SET_VMA_ANON_NAME, reserved_region.base(),
+        reserved_region.size(), "blink_gc_cage");
+#endif
 }
 
 std::unique_ptr<PageMemoryRegion> CreateNormalPageMemoryRegion(

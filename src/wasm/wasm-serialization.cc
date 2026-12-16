@@ -131,8 +131,13 @@ class Reader {
 };
 
 size_t MeasureHeader(const CompileTimeImports& compile_imports) {
+#ifdef OHOS_JS_ENGINE
+  return 6 * kUInt32Size +  // magic number, version hash, cpu features, flags
+                            // hash, enabled features, wasm cache length
+#else
   return 5 * kUInt32Size +  // magic number, version hash, cpu features, flags
                             // hash, enabled features (incl. trap handler)
+#endif
          sizeof(typename CompileTimeImportFlags::StorageType) +
          sizeof(uint32_t) +  // length of constants_module.
          compile_imports.constants_module().size();
@@ -155,6 +160,9 @@ void WriteHeader(Writer* writer, WasmEnabledFeatures enabled_features,
   uint32_t features = static_cast<uint32_t>(enabled_features.ToIntegral());
   if (trap_handler::IsTrapHandlerEnabled()) features |= kTrapHandlerBit;
   writer->Write(features);
+#ifdef OHOS_JS_ENGINE
+  writer->Write(static_cast<uint32_t>(0));  // placeholder for cache length.
+#endif
   writer->Write(compile_imports.flags().ToIntegral());
   const std::string& constants_module = compile_imports.constants_module();
   writer->Write(static_cast<uint32_t>(constants_module.size()));
@@ -654,7 +662,11 @@ uint32_t NativeModuleSerializer::CanonicalSigIdToModuleLocalTypeId(
   return it->second;
 }
 
+#ifdef OHOS_JS_ENGINE
+bool NativeModuleSerializer::Write(Writer* writer, base::Vector<uint8_t> buffer) {
+#else
 bool NativeModuleSerializer::Write(Writer* writer) {
+#endif
   DCHECK(!write_called_);
   write_called_ = true;
 

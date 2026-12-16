@@ -1626,6 +1626,9 @@ MaybeHandle<SharedFunctionInfo> CompileToplevel(
     IsCompiledScope* is_compiled_scope) {
   TimerEventScope<TimerEventCompileCode> top_level_timer(isolate);
   TRACE_EVENT(TRACE_DISABLED_BY_DEFAULT("v8.compile"), "V8.CompileCode");
+#ifdef OHOS_JS_ENGINE
+  auto trace_compile_code = HiTrace("RCS_v8.compile_V8.CompileCode");
+#endif
   DCHECK_EQ(base::ThreadId::Current(), isolate->thread_id());
 
   PostponeInterruptsScope postpone(isolate);

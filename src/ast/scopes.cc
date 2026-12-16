@@ -2297,6 +2297,21 @@ Variable* Scope::Lookup(VariableProxy* proxy, const AstRawString* name,
             proxy, name, hash, scope, outer_scope_end, access_position,
             cache_scope, force_context_allocation);
       }
+#ifdef OHOS_JS_ENGINE
+      if (V8_UNLIKELY(scope->is_with_scope())) {
+        if (!(name->is_base_std_builtin_name() &&
+              scope->has_never_hide_base_std_hint())) {
+          return LookupWith<track_access_position>(
+              proxy, name, hash, scope, outer_scope_end, access_position,
+              cache_scope, force_context_allocation);
+        }
+        // Skip the annotated with scope for base standard library names.
+      } else {
+        CHECK_EQ(mode, kDeserializedScope);
+        CHECK(scope->is_debug_evaluate_scope());
+        return cache_scope->NonLocal(name, VariableMode::kDynamic);
+      }
+#else
       if (scope->is_with_scope()) {
         return LookupWith<track_access_position>(
             proxy, name, hash, scope, outer_scope_end, access_position,
@@ -2305,6 +2320,7 @@ Variable* Scope::Lookup(VariableProxy* proxy, const AstRawString* name,
       CHECK_EQ(mode, kDeserializedScope);
       CHECK(scope->is_debug_evaluate_scope());
       return cache_scope->NonLocal(name, VariableMode::kDynamic);
+#endif
     }
     force_context_allocation |= scope->is_function_scope();
     scope = scope->outer_scope_;

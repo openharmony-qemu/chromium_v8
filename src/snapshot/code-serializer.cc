@@ -429,6 +429,9 @@ void FinalizeDeserialization(Isolate* isolate,
   // of the following tasks would need to happen normally.
   TRACE_EVENT0(TRACE_DISABLED_BY_DEFAULT("v8.compile"),
                "V8.FinalizeDeserialization");
+#ifdef OHOS_JS_ENGINE
+  auto trace = HiTrace("RCS_v8.compile_V8.FinalizeDeserialization");
+#endif
 
   DirectHandle<Script> script(Cast<Script>(result->script()), isolate);
   // Reset the script details, including origin options and host-defined

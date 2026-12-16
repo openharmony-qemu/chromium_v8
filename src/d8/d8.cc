@@ -204,6 +204,23 @@ bool fuzzilli_reprl = true;
 bool fuzzilli_reprl = false;
 #endif  // defined(V8_FUZZILLI) || defined(V8_REDLINE)
 
+#if (defined(OH_ENABLE_HEAP_TRANSLATE) || defined(OH_ENABLE_HEAP_DUMP_TEST))
+int RunTranslateOnce(const ShellOptions& options) {
+  dfx::BinaryReader reader(std::string(options.translate_path));
+  dfx::SnapshotGenerator generator;
+
+  dfx::HeapTranslator translator(&reader, &generator);
+  translator.TranslateHeap();
+
+  dfx::SnapshotJSONSerializer serializer(&generator);
+  if (options.translate_out) {
+    serializer.SetOutputFile(std::string(options.translate_out));
+  }
+  serializer.Serialize();
+  return 0;
+}
+#endif
+
 Isolate::CreateParams GetDefaultIsolateCreateParams() {
   Isolate::CreateParams create_params;
   create_params.constraints.ConfigureDefaults(
@@ -8719,6 +8736,11 @@ int Shell::Main(int argc, char* argv[]) {
   }
 #endif  // V8_ENABLE_HARDWARE_WATCHPOINT_SUPPORT
 
+#if (defined(OH_ENABLE_HEAP_TRANSLATE) || defined(OH_ENABLE_HEAP_DUMP_TEST))
+  if (options.translate_path) {
+    return RunTranslateOnce(options);
+  }
+#endif
   if (!i::v8_flags.fuzzing) d8_install_sigterm_handler();
 
   if (!v8::V8::InitializeICUDefaultLocation(argv[0], options.icu_data_file)) {

@@ -261,7 +261,7 @@ void* Allocate(void* hint, size_t size, OS::MemoryPermission access,
 #else
   int fd = handle.has_value() ? handle->GetPlatformHandle() : -1;
 #endif
-  void* result = mmap(hint, size, prot, flags, fd, kMmapFdOffset);
+  void* result = InlineMmap(hint, size, prot, flags, fd, kMmapFdOffset);
   if (result == MAP_FAILED) return nullptr;
 
 #if V8_OS_LINUX && V8_ENABLE_PRIVATE_MAPPING_FORK_OPTIMIZATION
@@ -617,7 +617,7 @@ void* OS::AllocateShared(void* hint, size_t size, MemoryPermission access,
   DCHECK_EQ(0, size % AllocatePageSize());
   int prot = GetProtectionFromMemoryPermission(access);
   int fd = handle.GetPlatformHandle();
-  void* result = mmap(hint, size, prot, MAP_SHARED, fd, offset);
+  void* result = InlineMmap(hint, size, prot, MAP_SHARED, fd, offset);
   if (result == MAP_FAILED) return nullptr;
   return result;
 }
@@ -985,7 +985,7 @@ OS::MemoryMappedFile* OS::MemoryMappedFile::open(const char* name,
           }
           void* const mmap_hint = hint ? *hint : OS::GetRandomMmapAddr();
           void* const memory =
-              mmap(mmap_hint, size, prot, flags, fileno(file), 0);
+              InlineMmap(mmap_hint, size, prot, flags, fileno(file), 0);
           if (memory != MAP_FAILED) {
             return new PosixMemoryMappedFile(file, memory, size);
           }
@@ -1284,15 +1284,15 @@ bool AddressSpaceReservation::AllocateShared(void* address, size_t size,
   DCHECK(Contains(address, size));
   int prot = GetProtectionFromMemoryPermission(access);
   int fd = handle.GetPlatformHandle();
-  return mmap(address, size, prot, MAP_SHARED | MAP_FIXED, fd, offset) !=
+  return InlineMmap(address, size, prot, MAP_SHARED | MAP_FIXED, fd, offset) !=
          MAP_FAILED;
 }
 #endif  // !defined(V8_OS_DARWIN)
 
 bool AddressSpaceReservation::FreeShared(void* address, size_t size) {
   DCHECK(Contains(address, size));
-  return mmap(address, size, PROT_NONE, MAP_FIXED | MAP_ANONYMOUS | MAP_PRIVATE,
-              -1, 0) == address;
+  return InlineMmap(address, size, PROT_NONE,
+                    MAP_FIXED | MAP_ANONYMOUS | MAP_PRIVATE, -1, 0) == address;
 }
 #endif  // !V8_OS_ZOS
 
