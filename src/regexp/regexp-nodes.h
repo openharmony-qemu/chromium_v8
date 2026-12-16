@@ -130,7 +130,7 @@ struct EatsAtLeastInfo final {
   uint8_t eats_at_least_from_not_start;
 };
 
-class EmitResult final {
+class V8_NODISCARD EmitResult final {
  public:
   static EmitResult Success() { return EmitResult(kSuccess); }
   static EmitResult Error() { return EmitResult(kError); }
@@ -291,7 +291,7 @@ class RegExpNode : public ZoneObject {
   Zone* zone() const { return zone_; }
 
  protected:
-  enum LimitResult { DONE, CONTINUE };
+  enum LimitResult { DONE, CONTINUE, FAILED };
   RegExpNode* replacement_;
 
   LimitResult LimitVersions(RegExpCompiler* compiler, Trace* trace);
