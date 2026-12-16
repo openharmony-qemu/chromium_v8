@@ -162,11 +162,18 @@ NodeT* MaglevReducer<BaseT>::AddUnbufferedNewNodeNoInputConversion(
 template <typename BaseT>
 template <typename ControlNodeT, typename... Args>
 void MaglevReducer<BaseT>::AddNewControlNode(
-    std::initializer_list<ValueNode*> inputs, Args&&... args) {
+    std::initializer_list<ValueNode*> raw_inputs, Args&&... args) {
+  static_assert(IsFixedInputNode<ControlNodeT>());
+  DCHECK_EQ(raw_inputs.size(), ControlNodeT::kInputCount);
+  // Convert inputs before creating the control node, since ControlNodeT's
+  // constructor links its BasicBlockRefs into jump_targets_ and bailing out
+  // after that would leave dangling refs.
+  std::array<ValueNode*, ControlNodeT::kInputCount> inputs;
+  ReduceResult result = ConvertNodeInputs<ControlNodeT>(raw_inputs, inputs);
+  CHECK(result.IsDoneWithoutPayload());
   ControlNodeT* control_node = NodeBase::New<ControlNodeT>(
       zone(), inputs.size(), std::forward<Args>(args)...);
-  ReduceResult result = SetNodeInputs(control_node, inputs);
-  CHECK(result.IsDoneWithoutPayload());
+  SetNodeInputsNoConversion(control_node, inputs);
   AttachEagerDeoptInfo(control_node);
   AttachDeoptCheckpoint(control_node);
   static_assert(!ControlNodeT::kProperties.can_lazy_deopt());
@@ -303,6 +310,24 @@ ReduceResult MaglevReducer<BaseT>::ConvertInputTo(
            repr == ValueRepresentation::kFloat64);
     return input;
   }
+}
+
+template <typename BaseT>
+template <typename NodeT, typename InputsT>
+ReduceResult MaglevReducer<BaseT>::ConvertNodeInputs(
+    InputsT raw_inputs, std::array<ValueNode*, NodeT::kInputCount>& inputs) {
+  // Nodes with zero input count don't have kInputTypes defined.
+  if constexpr (NodeT::kInputCount > 0) {
+    constexpr UseReprHintRecording hint = ShouldRecordUseReprHint<NodeT>();
+    int i = 0;
+    for (ValueNode* raw_input : raw_inputs) {
+      DCHECK_NOT_NULL(raw_input);
+      GET_VALUE_OR_ABORT(
+          inputs[i], ConvertInputTo<hint>(raw_input, NodeT::kInputTypes[i]));
+      i++;
+    }
+  }
+  return ReduceResult::Done();
 }
 
 template <typename BaseT>
