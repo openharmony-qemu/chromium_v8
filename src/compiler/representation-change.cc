@@ -1375,12 +1375,16 @@ Node* RepresentationChanger::GetWord64RepresentationFor(
                 : CheckForMinusZeroMode::kDontCheckForMinusZero,
             use_info.feedback());
       }
-    } else if (output_type.Is(cache_->kDoubleRepresentableInt64) ||
-               (output_type.Is(cache_->kDoubleRepresentableInt64OrMinusZero) &&
-                use_info.truncation().IdentifiesZeroAndMinusZero())) {
+    } else if (output_type.Is(cache_->kDoubleRepresentableInt64)) {
       // float32 -> float64 -> int64
       node = InsertChangeFloat32ToFloat64(node);
       op = machine()->ChangeFloat64ToInt64();
+    } else if (output_type.Is(cache_->kDoubleRepresentableInt64OrMinusZero) &&
+               use_info.truncation().IdentifiesZeroAndMinusZero()) {
+      // float32 -> float64 -> int64
+      node = InsertChangeFloat32ToFloat64(node);
+      op = machine()->TruncateFloat64ToInt64(
+          TruncateKind::kArchitectureDefault);
     } else if (output_type.Is(cache_->kDoubleRepresentableUint64)) {
       // float32 -> float64 -> uint64
       node = InsertChangeFloat32ToFloat64(node);
@@ -1409,10 +1413,12 @@ Node* RepresentationChanger::GetWord64RepresentationFor(
                 : CheckForMinusZeroMode::kDontCheckForMinusZero,
             use_info.feedback());
       }
-    } else if (output_type.Is(cache_->kDoubleRepresentableInt64) ||
-               (output_type.Is(cache_->kDoubleRepresentableInt64OrMinusZero) &&
-                use_info.truncation().IdentifiesZeroAndMinusZero())) {
+    } else if (output_type.Is(cache_->kDoubleRepresentableInt64)) {
       op = machine()->ChangeFloat64ToInt64();
+    } else if (output_type.Is(cache_->kDoubleRepresentableInt64OrMinusZero) &&
+               use_info.truncation().IdentifiesZeroAndMinusZero()) {
+      op =
+          machine()->TruncateFloat64ToInt64(TruncateKind::kArchitectureDefault);
     } else if (output_type.Is(cache_->kDoubleRepresentableUint64)) {
       op = machine()->ChangeFloat64ToUint64();
     } else if (use_info.type_check() == TypeCheckKind::kSigned64 ||
@@ -1457,10 +1463,13 @@ Node* RepresentationChanger::GetWord64RepresentationFor(
                 : CheckForMinusZeroMode::kDontCheckForMinusZero,
             use_info.feedback());
       }
-    } else if (output_type.Is(cache_->kDoubleRepresentableInt64) ||
-               (output_type.Is(cache_->kDoubleRepresentableInt64OrMinusZero) &&
-                use_info.truncation().IdentifiesZeroAndMinusZero())) {
+    } else if (output_type.Is(cache_->kDoubleRepresentableInt64)) {
       op = simplified()->ChangeTaggedToInt64();
+    } else if (output_type.Is(cache_->kDoubleRepresentableInt64OrMinusZero) &&
+               use_info.truncation().IdentifiesZeroAndMinusZero()) {
+      node = InsertChangeTaggedToFloat64(node);
+      op =
+          machine()->TruncateFloat64ToInt64(TruncateKind::kArchitectureDefault);
     } else if (use_info.type_check() == TypeCheckKind::kSigned64) {
       op = simplified()->CheckedTaggedToInt64(
           output_type.Maybe(Type::MinusZero())
