@@ -33,7 +33,7 @@ bool ScopeInfo::HasContextCells() const { return flags().has_context_cells(); }
 #ifdef OHOS_JS_ENGINE
 bool ScopeInfo::HasNeverHideBaseStdHint() const {
   DCHECK_EQ(scope_type(), WITH_SCOPE);
-  return HasNeverHideBaseStdHintBit::decode(flags());
+  return flags().get<Flags::HasNeverHideBaseStdHintBit>();
 }
 #endif
 
