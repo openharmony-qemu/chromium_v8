@@ -226,7 +226,8 @@ void LargeObjectSpace::ShrinkPageToObjectSize(LargePage* page,
     const Address new_area_end = page->area_start() + object_size.value();
 #ifdef OH_ENABLE_RESTRACE
     OH_RESTRACE_MOVE(reinterpret_cast<void*>(object.address()),
-                     reinterpret_cast<void*>(object.address()), object_size);
+                     reinterpret_cast<void*>(object.address()),
+                     object_size.value());
 #endif
 
     // Object shrunk enough that we can even free some OS pages.
