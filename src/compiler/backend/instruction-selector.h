@@ -37,11 +37,9 @@ namespace compiler {
 
 // Forward declarations.
 class BasicBlock;
-struct CallBuffer;  // TODO(bmeurer): Remove this.
 class Linkage;
 class OperandGenerator;
 class SwitchInfo;
-struct CaseInfo;
 class TurbofanStateObjectDeduplicator;
 class TurboshaftStateObjectDeduplicator;
 
@@ -386,6 +384,8 @@ struct PushParameter {
   turboshaft::OpIndex node;
   LinkageLocation location;
 };
+// Increasing the size of PushParameter increases compiler memory consumption.
+static_assert(sizeof(PushParameter) == 12);
 
 enum class FrameStateInputKind { kAny, kStackSlot };
 
@@ -1102,6 +1102,7 @@ class V8_EXPORT_PRIVATE InstructionSelector final
   void MarkAsRepresentation(MachineRepresentation rep,
                             const InstructionOperand& op);
 
+  struct CallBuffer;
   enum CallBufferFlag {
     kCallCodeImmediate = 1u << 0,
     kCallAddressImmediate = 1u << 1,
@@ -1163,6 +1164,12 @@ class V8_EXPORT_PRIVATE InstructionSelector final
   // Visit the node and generate code for IEEE 754 functions.
   void VisitFloat64Ieee754Binop(turboshaft::OpIndex, InstructionCode code);
   void VisitFloat64Ieee754Unop(turboshaft::OpIndex, InstructionCode code);
+
+  // Emits pointer decompression from `src_op` into `node`'s register, or a
+  // 32-bit zero-extending move if `node`'s representation is compressed (left
+  // compressed by DecompressionOptimization).
+  void EmitDecompressTaggedValue(turboshaft::OpIndex node,
+                                 InstructionOperand src_op);
 
 #define DECLARE_GENERATOR_T(x) void Visit##x(turboshaft::OpIndex node);
   DECLARE_GENERATOR_T(Word32And)
@@ -1598,6 +1605,41 @@ class V8_EXPORT_PRIVATE InstructionSelector final
   struct CachedStateValues;
   class CachedStateValuesBuilder;
 
+  // An internal helper class for generating the operands to calls.
+  // TODO(bmeurer): Get rid of the CallBuffer business and make
+  // InstructionSelector::VisitCall platform independent instead.
+  struct CallBuffer {
+#if V8_ENABLE_WEBASSEMBLY && V8_ENABLE_SANDBOX
+    struct DecompressOutput {
+      InstructionOperand src_op;
+      turboshaft::OpIndex node;
+    };
+#endif  // V8_ENABLE_WEBASSEMBLY && V8_ENABLE_SANDBOX
+
+    explicit CallBuffer(Zone* zone);
+    void InitializeFor(const CallDescriptor* call_descriptor,
+                       FrameStateDescriptor* frame_state, bool is_tail_call);
+
+    const CallDescriptor* descriptor = nullptr;
+    FrameStateDescriptor* frame_state_descriptor = nullptr;
+    ZoneVector<PushParameter> output_nodes;
+    InstructionOperandVector outputs;
+    InstructionOperandVector instruction_args;
+    ZoneVector<PushParameter> pushed_nodes;
+#if V8_ENABLE_WEBASSEMBLY && V8_ENABLE_SANDBOX
+    ZoneVector<DecompressOutput> outputs_to_decompress;
+#endif
+
+    size_t input_count() const { return descriptor->InputCount(); }
+
+    size_t frame_state_value_count() const {
+      return (frame_state_descriptor == nullptr)
+                 ? 0
+                 : (frame_state_descriptor->GetTotalSize() +
+                    1);  // Include deopt id.
+    }
+  };
+
   // ===========================================================================
 
   Zone* const zone_;
@@ -1612,6 +1654,10 @@ class V8_EXPORT_PRIVATE InstructionSelector final
   InstructionOperandVector continuation_inputs_;
   InstructionOperandVector continuation_outputs_;
   InstructionOperandVector continuation_temps_;
+  CallBuffer call_buffer_;
+#ifdef DEBUG
+  bool call_buffer_in_use_ = false;
+#endif
   BitVector defined_;
   BitVector used_;
   IntVector effect_level_;
@@ -1656,6 +1702,11 @@ class V8_EXPORT_PRIVATE InstructionSelector final
   // for non-phi nodes.
   ZoneVector<Upper32BitsState> phi_states_;
 #endif
+
+#if V8_ENABLE_WEBASSEMBLY && V8_ENABLE_SANDBOX
+  ZoneVector<std::pair<turboshaft::OpIndex, int>> params_to_decompress_;
+  int param_instructions_start_ = -1;
+#endif  // V8_ENABLE_WEBASSEMBLY && V8_ENABLE_SANDBOX
 };
 
 }  // namespace compiler
