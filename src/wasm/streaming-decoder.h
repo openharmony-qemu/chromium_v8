@@ -70,8 +70,10 @@ class V8_EXPORT_PRIVATE StreamingProcessor {
   // On successful deserialization, ownership of the `wire_bytes` vector is
   // taken over by the deserialized module (the parameter will be reset to an
   // empty vector); otherwise ownership stays with the caller.
-  virtual bool Deserialize(base::Vector<const uint8_t> module_bytes,
-                           base::OwnedVector<const uint8_t>& wire_bytes) = 0;
+  virtual bool Deserialize(
+      base::Vector<const uint8_t> module_bytes,
+      base::OwnedVector<const uint8_t>& wire_bytes,
+      bool can_finish_synchronously) = 0;
 };
 
 // The StreamingDecoder takes a sequence of byte arrays, each received by a call
@@ -89,8 +91,14 @@ class V8_EXPORT_PRIVATE StreamingDecoder {
   virtual void OnBytesReceived(base::Vector<const uint8_t> bytes) = 0;
 
   // The argument matches WasmStreaming::GetCachedModuleFn, but we avoid the
-  // include and just repeat the full type instead.
-  virtual void Finish(const WasmStreaming::ModuleCachingCallback&) = 0;
+  // include and just repeat the full type instead. If
+  // `can_finish_synchronously` is true, successful cached-module
+  // deserialization via `caching_callback` may invoke the completion callback
+  // synchronously on the current stack (when allowed on the Isolate);
+  // otherwise completion is always deferred to a foreground task.
+  virtual void Finish(
+      const WasmStreaming::ModuleCachingCallback& caching_callback,
+      bool can_finish_synchronously = false) = 0;
 
   virtual void Abort() = 0;
 
