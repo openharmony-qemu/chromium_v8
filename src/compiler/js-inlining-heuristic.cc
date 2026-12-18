@@ -356,7 +356,11 @@ void JSInliningHeuristic::Finalize() {
         IsSmallWithHeapNumberParam(candidate.own_size) &&
         total_ignored_bytecode_size_ < max_inlined_bytecode_size_small_total_) {
       Reduction const reduction = InlineCandidate(candidate, true);
-      if (reduction.Changed()) return;
+      if (reduction.Changed()) {
+        DCHECK(candidate.node->uses().empty());
+        candidate.node->Kill();
+        return;
+      }
     }
 
     // Make sure we have some extra budget left, so that any small functions
@@ -373,7 +377,11 @@ void JSInliningHeuristic::Finalize() {
     }
 
     Reduction const reduction = InlineCandidate(candidate, false);
-    if (reduction.Changed()) return;
+    if (reduction.Changed()) {
+      DCHECK(candidate.node->uses().empty());
+      candidate.node->Kill();
+      return;
+    }
   }
 }
 
