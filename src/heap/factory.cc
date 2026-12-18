@@ -4284,22 +4284,21 @@ void Factory::SetRegExpAtomData(DirectHandle<JSRegExp> regexp,
   regexp->set_data(*regexp_data);
 }
 
-void Factory::SetRegExpIrregexpData(DirectHandle<JSRegExp> regexp,
-                                    DirectHandle<String> source,
-                                    JSRegExp::Flags flags, int capture_count,
-                                    uint32_t backtrack_limit,
-                                    uint32_t bit_field) {
-  DirectHandle<RegExpData> regexp_data =
-      NewIrRegExpData(source, flags, capture_count, backtrack_limit, bit_field);
+void Factory::SetRegExpIrregexpData(
+    DirectHandle<JSRegExp> regexp, DirectHandle<String> source,
+    JSRegExp::Flags flags, int capture_count, uint32_t backtrack_limit,
+    uint32_t bit_field, DirectHandle<FixedArray> capture_name_map) {
+  DirectHandle<RegExpData> regexp_data = NewIrRegExpData(
+      source, flags, capture_count, backtrack_limit, bit_field, capture_name_map);
   regexp->set_data(*regexp_data);
 }
 
-void Factory::SetRegExpExperimentalData(DirectHandle<JSRegExp> regexp,
-                                        DirectHandle<String> source,
-                                        JSRegExp::Flags flags,
-                                        int capture_count) {
+void Factory::SetRegExpExperimentalData(
+    DirectHandle<JSRegExp> regexp, DirectHandle<String> source,
+    JSRegExp::Flags flags, int capture_count,
+    DirectHandle<FixedArray> capture_name_map) {
   DirectHandle<RegExpData> regexp_data =
-      NewExperimentalRegExpData(source, flags, capture_count);
+      NewExperimentalRegExpData(source, flags, capture_count, capture_name_map);
   regexp->set_data(*regexp_data);
 }
 
@@ -4323,11 +4322,10 @@ DirectHandle<RegExpData> Factory::NewAtomRegExpData(
   return direct_handle(instance, isolate());
 }
 
-DirectHandle<RegExpData> Factory::NewIrRegExpData(DirectHandle<String> source,
-                                                  JSRegExp::Flags flags,
-                                                  int capture_count,
-                                                  uint32_t backtrack_limit,
-                                                  uint32_t bit_field) {
+DirectHandle<RegExpData> Factory::NewIrRegExpData(
+    DirectHandle<String> source, JSRegExp::Flags flags, int capture_count,
+    uint32_t backtrack_limit, uint32_t bit_field,
+    DirectHandle<FixedArray> capture_name_map) {
   DirectHandle<RegExpDataWrapper> wrapper = NewRegExpDataWrapper();
   int size = IrRegExpData::kSize;
   Tagged<HeapObject> result = AllocateRawWithImmortalMap(
@@ -4341,7 +4339,7 @@ DirectHandle<RegExpData> Factory::NewIrRegExpData(DirectHandle<String> source,
   instance->clear_uc16_code();
   instance->clear_latin1_bytecode();
   instance->clear_uc16_bytecode();
-  instance->set_capture_name_map(Smi::FromInt(JSRegExp::kUninitializedValue));
+  instance->set_capture_name_map(capture_name_map);
   instance->set_max_register_count(JSRegExp::kUninitializedValue);
   instance->set_capture_count(capture_count);
   int ticks_until_tier_up = v8_flags.regexp_tier_up
@@ -4358,7 +4356,8 @@ DirectHandle<RegExpData> Factory::NewIrRegExpData(DirectHandle<String> source,
 }
 
 DirectHandle<RegExpData> Factory::NewExperimentalRegExpData(
-    DirectHandle<String> source, JSRegExp::Flags flags, int capture_count) {
+    DirectHandle<String> source, JSRegExp::Flags flags, int capture_count,
+    DirectHandle<FixedArray> capture_name_map) {
   DirectHandle<RegExpDataWrapper> wrapper = NewRegExpDataWrapper();
   int size = IrRegExpData::kSize;
   Tagged<HeapObject> result = AllocateRawWithImmortalMap(
@@ -4379,7 +4378,7 @@ DirectHandle<RegExpData> Factory::NewExperimentalRegExpData(
   instance->clear_uc16_code();
   instance->clear_latin1_bytecode();
   instance->clear_uc16_bytecode();
-  instance->set_capture_name_map(Smi::FromInt(JSRegExp::kUninitializedValue));
+  instance->set_capture_name_map(capture_name_map);
   instance->set_max_register_count(JSRegExp::kUninitializedValue);
   instance->set_capture_count(capture_count);
   instance->set_ticks_until_tier_up(JSRegExp::kUninitializedValue);
