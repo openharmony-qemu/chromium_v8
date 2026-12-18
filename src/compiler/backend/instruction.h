@@ -146,7 +146,8 @@ class V8_EXPORT_PRIVATE INSTRUCTION_OPERAND_ALIGN InstructionOperand {
     return this->GetCanonicalizedValue() < that.GetCanonicalizedValue();
   }
 
-  bool InterferesWith(const InstructionOperand& other) const;
+  inline bool HasComplexAliasing() const;
+  inline bool InterferesWith(const InstructionOperand& other) const;
 
   // APIs to aid debugging. For general-stream APIs, use operator<<.
   void Print() const;
@@ -166,6 +167,9 @@ class V8_EXPORT_PRIVATE INSTRUCTION_OPERAND_ALIGN InstructionOperand {
   using KindField = base::BitField64<Kind, 0, 3>;
 
   uint64_t value_;
+
+ private:
+  bool InterferesWithSlow(const InstructionOperand& other) const;
 };
 
 using InstructionOperandVector = ZoneVector<InstructionOperand>;
@@ -568,6 +572,11 @@ class LocationOperand : public InstructionOperand {
     return RepresentationField::decode(value_);
   }
 
+  int NumStackSlots() const {
+    DCHECK(IsAnyStackSlot());
+    return ElementSizeInPointers(representation());
+  }
+
   static bool IsSupportedRepresentation(MachineRepresentation rep) {
     switch (rep) {
       case MachineRepresentation::kWord32:
@@ -773,6 +782,18 @@ uint64_t InstructionOperand::GetCanonicalizedValue() const {
         LocationOperand::ALLOCATED);
   }
   return this->value_;
+}
+
+bool InstructionOperand::HasComplexAliasing() const {
+  return (kFPAliasing == AliasingKind::kCombine && IsFPRegister()) ||
+         (IsAnyStackSlot() && LocationOperand::cast(*this).NumStackSlots() > 1);
+}
+
+bool InstructionOperand::InterferesWith(const InstructionOperand& other) const {
+  if (V8_LIKELY(!HasComplexAliasing() && !other.HasComplexAliasing())) {
+    return EqualsCanonicalized(other);
+  }
+  return InterferesWithSlow(other);
 }
 
 // Required for maps that don't care about machine type.
