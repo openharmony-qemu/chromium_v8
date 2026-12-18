@@ -22,19 +22,31 @@ struct TestCase {
   NodeObserver* observer;
 };
 
+// Under the OHOS toolchain (-fexperimental-library) std::function has a
+// 16-byte alignment, exceeding Zone::New's kAlignmentInBytes static_assert.
+// Allocate with slack and align manually; Zone memory is never freed.
+template <typename T, typename... Args>
+T* ZoneNewOverAligned(Zone* zone, Args&&... args) {
+  void* memory = zone->Allocate<T>(sizeof(T) + alignof(T));
+  memory = reinterpret_cast<void*>(
+      (reinterpret_cast<uintptr_t>(memory) + alignof(T) - 1) &
+      ~static_cast<uintptr_t>(alignof(T) - 1));
+  return new (memory) T(std::forward<Args>(args)...);
+}
+
 class TestSloppyEqualityFactory {
  public:
   explicit TestSloppyEqualityFactory(Zone* zone) : zone_(zone) {}
 
   NodeObserver* SpeculativeNumberEqual(NumberOperationHint hint) {
-    return zone_->New<CreationObserver>([hint](const Node* node) {
+    return ZoneNewOverAligned<CreationObserver>(zone_, [hint](const Node* node) {
       EXPECT_EQ(IrOpcode::kSpeculativeNumberEqual, node->opcode());
       EXPECT_EQ(hint, NumberOperationHintOf(node->op()));
     });
   }
 
   NodeObserver* JSEqual(CompareOperationHint /*hint*/) {
-    return zone_->New<CreationObserver>([](const Node* node) {
+    return ZoneNewOverAligned<CreationObserver>(zone_, [](const Node* node) {
       EXPECT_EQ(IrOpcode::kJSEqual, node->opcode());
       // TODO(paolosev): compare hint
     });
@@ -42,7 +54,8 @@ class TestSloppyEqualityFactory {
 
   NodeObserver* OperatorChange(IrOpcode::Value created_op,
                                IrOpcode::Value modified_op) {
-    return zone_->New<ModificationObserver>(
+    return ZoneNewOverAligned<ModificationObserver>(
+        zone_,
         [created_op](const Node* node) {
           EXPECT_EQ(created_op, node->opcode());
         },

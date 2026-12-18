@@ -6523,11 +6523,11 @@ class WasmSecondaryStackExceptionThread : public v8::base::Thread {
 TEST(PreprocessExceptionOnWasmSecondaryStack) {
   if (i::v8_flags.jitless || i::v8_flags.wasm_jitless) return;
 
-  i::v8_flags.experimental_report_exceptions_from_callbacks.Set(true);
-  i::v8_flags.allow_natives_syntax.Set(true);
-  i::v8_flags.wasm_fast_api.Set(true);
+  i::v8_flags.experimental_report_exceptions_from_callbacks = true;
+  i::v8_flags.allow_natives_syntax = true;
+  i::v8_flags.wasm_fast_api = true;
 #ifdef DEBUG
-  i::v8_flags.turboshaft_verify_load_elimination.Set(true);
+  i::v8_flags.turboshaft_verify_load_elimination = true;
 #endif
 
   // Test on a worker thread after freeing reserved pages above its stack,
