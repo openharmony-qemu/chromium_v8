@@ -1166,6 +1166,11 @@ ProcessResult MaglevGraphOptimizer::VisitForInNext(
   return ProcessResult::kContinue;
 }
 
+ProcessResult MaglevGraphOptimizer::VisitRetain(Retain*,
+                                                const ProcessingState&) {
+  return ProcessResult::kContinue;
+}
+
 ProcessResult MaglevGraphOptimizer::VisitGeneratorRestoreRegister(
     GeneratorRestoreRegister* node, const ProcessingState& state) {
   // TODO(b/424157317): Optimize.
