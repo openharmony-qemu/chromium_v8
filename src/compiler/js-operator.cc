@@ -801,12 +801,16 @@ ForInParameters const& ForInParametersOf(const Operator* op) {
 JSWasmCallParameters::JSWasmCallParameters(
     wasm::NativeModule* native_module, int function_index,
     SharedFunctionInfoRef shared_fct_info, FeedbackSource const& feedback,
-    bool receiver_is_first_param)
+    bool receiver_is_first_param,
+    IndirectHandle<WasmInternalFunction> internal_function)
     : native_module_(native_module),
       function_index_(function_index),
       shared_fct_info_(shared_fct_info),
       feedback_(feedback),
-      receiver_is_first_param_(receiver_is_first_param) {}
+      receiver_is_first_param_(receiver_is_first_param),
+      internal_function_(internal_function) {
+  DCHECK(!internal_function_.is_null());
+}
 
 JSWasmCallParameters const& JSWasmCallParametersOf(const Operator* op) {
   DCHECK_EQ(IrOpcode::kJSWasmCall, op->opcode());
@@ -820,14 +824,17 @@ std::ostream& operator<<(std::ostream& os, JSWasmCallParameters const& p) {
 
 size_t hash_value(JSWasmCallParameters const& p) {
   return base::hash_combine(p.native_module(), p.function_index(),
-                            FeedbackSource::Hash()(p.feedback()));
+                            FeedbackSource::Hash()(p.feedback()),
+                            p.internal_function().location());
 }
 
 bool operator==(JSWasmCallParameters const& lhs,
                 JSWasmCallParameters const& rhs) {
   return lhs.native_module() == rhs.native_module() &&
          lhs.function_index() == rhs.function_index() &&
-         lhs.feedback() == rhs.feedback();
+         lhs.feedback() == rhs.feedback() &&
+         lhs.internal_function().location() ==
+             rhs.internal_function().location();
 }
 
 int JSWasmCallParameters::arity_without_implicit_args() const {
@@ -1089,9 +1096,11 @@ const Operator* JSOperatorBuilder::CallRuntime(
 #if V8_ENABLE_WEBASSEMBLY
 const Operator* JSOperatorBuilder::CallWasm(
     wasm::NativeModule* native_module, int wasm_function_index,
-    SharedFunctionInfoRef shared_fct_info, FeedbackSource const& feedback) {
+    SharedFunctionInfoRef shared_fct_info, FeedbackSource const& feedback,
+    IndirectHandle<WasmInternalFunction> internal_function) {
   JSWasmCallParameters parameters(native_module, wasm_function_index,
-                                  shared_fct_info, feedback);
+                                  shared_fct_info, feedback, false,
+                                  internal_function);
   return zone()->New<Operator1<JSWasmCallParameters>>(
       IrOpcode::kJSWasmCall, Operator::kNoProperties,  // opcode
       "JSWasmCall",                                    // name

@@ -28,6 +28,7 @@
 #include "src/wasm/canonical-types.h"
 #include "src/wasm/names-provider.h"
 #include "src/wasm/string-builder.h"
+#include "src/wasm/wasm-objects-inl.h"
 #endif  // V8_ENABLE_WEBASSEMBLY
 
 namespace v8 {
@@ -514,9 +515,18 @@ Reduction JSInliner::ReduceJSWasmCall(Node* node) {
     // inlining later in Turboshaft.
     bool set_in_wasm_flag = !(inline_result.can_inline_body ||
                               v8_flags.turboshaft_wasm_in_js_inlining);
+
+    DirectHandle<WasmInternalFunction> internal_function =
+        wasm_call_params.internal_function();
+    Handle<TrustedObject> implicit_arg =
+        broker()->CanonicalPersistentHandle(internal_function->implicit_arg());
+    DCHECK_IMPLIES(inline_result.can_inline_body,
+                   IsWasmTrustedInstanceData(*implicit_arg));
+
     BuildInlinedJSToWasmWrapper(graph()->zone(), jsgraph(), sig, isolate(),
                                 source_positions_, continuation_frame_state,
-                                set_in_wasm_flag);
+                                set_in_wasm_flag, implicit_arg,
+                                internal_function->call_target());
 
     // Extract the inlinee start/end nodes.
     wrapper_start_node = graph()->start();

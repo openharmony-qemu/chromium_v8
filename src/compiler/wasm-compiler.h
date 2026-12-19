@@ -278,7 +278,8 @@ class WasmGraphBuilder {
 V8_EXPORT_PRIVATE void BuildInlinedJSToWasmWrapper(
     Zone* zone, MachineGraph* mcgraph, const wasm::CanonicalSig* signature,
     Isolate* isolate, compiler::SourcePositionTable* spt, Node* frame_state,
-    bool set_in_wasm_flag);
+    bool set_in_wasm_flag, Handle<TrustedObject> implicit_arg,
+    WasmCodePointer call_target);
 
 AssemblerOptions WasmAssemblerOptions();
 AssemblerOptions WasmStubAssemblerOptions();

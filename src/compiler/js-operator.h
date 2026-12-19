@@ -26,6 +26,7 @@ class ObjectBoilerplateDescription;
 class ArrayBoilerplateDescription;
 class FeedbackCell;
 class SharedFunctionInfo;
+class WasmInternalFunction;
 
 namespace wasm {
 class ValueType;
@@ -947,12 +948,17 @@ class JSWasmCallParameters {
                                 int function_index,
                                 SharedFunctionInfoRef shared_fct_info,
                                 FeedbackSource const& feedback,
-                                bool receiver_is_first_param = false);
+                                bool receiver_is_first_param,
+                                IndirectHandle<WasmInternalFunction>
+                                    internal_function);
 
   wasm::NativeModule* native_module() const { return native_module_; }
   int function_index() const { return function_index_; }
   SharedFunctionInfoRef shared_fct_info() const { return shared_fct_info_; }
   FeedbackSource const& feedback() const { return feedback_; }
+  IndirectHandle<WasmInternalFunction> internal_function() const {
+    return internal_function_;
+  }
   int input_count() const;
   int arity_without_implicit_args() const;
   bool receiver_is_first_param() const { return receiver_is_first_param_; }
@@ -963,6 +969,7 @@ class JSWasmCallParameters {
   SharedFunctionInfoRef shared_fct_info_;
   const FeedbackSource feedback_;
   bool receiver_is_first_param_;
+  IndirectHandle<WasmInternalFunction> internal_function_;
 };
 
 JSWasmCallParameters const& JSWasmCallParametersOf(const Operator* op)
@@ -1104,7 +1111,9 @@ class V8_EXPORT_PRIVATE JSOperatorBuilder final
   const Operator* CallWasm(wasm::NativeModule* native_module,
                            int wasm_function_index,
                            SharedFunctionInfoRef shared_fct_info,
-                           FeedbackSource const& feedback);
+                           FeedbackSource const& feedback,
+                           IndirectHandle<WasmInternalFunction>
+                               internal_function);
 #endif  // V8_ENABLE_WEBASSEMBLY
 
   const Operator* ConstructForwardVarargs(size_t arity, uint32_t start_index);
