@@ -43,6 +43,8 @@ import("//arkweb/chromium_ext/v8/build.gni")
 
 import("//arkweb/chromium_ext/v8/dfx/heap_dump/heap-dump.gni")
 
+import("//arkweb/build/features/features.gni")
+
 if (is_clang) {
   import("//build/config/clang/clang.gni")
 }
@@ -647,7 +649,7 @@ assert(!v8_verify_torque_generation_invariance || !v8_use_metagen,
 
 declare_args() {
   # Enable jit memroy W^X protection.
-  v8_enable_jitfort = false
+  v8_enable_jitfort = arkweb_enable_jitfort
 
   v8_enable_hitrace_runtime_call_stats = v8_enable_ohos_js_engine
 }
@@ -7639,6 +7641,13 @@ v8_cluster_source_set("v8_base_without_compiler") {
     ]
   }
 
+  if (v8_enable_jitfort && arkweb_enable_jitfort) {
+    sources += [
+      "//arkweb/chromium_ext/v8/jitfort_feature.h",
+      "//arkweb/chromium_ext/v8/jitfort_feature.cc",
+    ]
+  }
+
   configs = [
     ":internal_config",
     ":cppgc_base_config",
@@ -7659,6 +7668,12 @@ v8_cluster_source_set("v8_base_without_compiler") {
     "//third_party/fast_float",
     "//third_party/highway:libhwy",
   ]
+  if (arkweb_enable_jitfort) {
+    deps += [
+      "//base",
+      "//arkweb/build/features:features",
+    ]
+  }
 
   if (v8_use_openssl) {
     if (defined(build_with_node) && build_with_node) {
