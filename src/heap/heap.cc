@@ -1643,6 +1643,15 @@ void Heap::CollectGarbage(
         gc_callback_flags);
   });
 
+#if defined(OH_ENABLE_HEAP_DUMP) && defined(USING_OHOS_WEB)
+  // OOM heap dump: check usage ratio after every major GC.
+  // MARK_COMPACTOR only: OldGenerationCapacity only changes in major GC.
+  if (collector == GarbageCollector::MARK_COMPACTOR) {
+    dfx::CheckHeapUsageThreshold(reinterpret_cast<v8::Isolate*>(isolate()),
+                                max_old_generation_size());
+  }
+#endif
+
   if (collector == GarbageCollector::MARK_COMPACTOR) {
     if ((gc_callback_flags &
          (kGCCallbackFlagForced | kGCCallbackFlagCollectAllAvailableGarbage))) {

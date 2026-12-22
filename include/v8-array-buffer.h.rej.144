@@ -1,0 +1,14 @@
+diff a/include/v8-array-buffer.h b/include/v8-array-buffer.h	(rejected hunks)
+@@ -494,11 +494,11 @@ class V8_EXPORT JSVM_EXPORT DataView : public ArrayBufferView {
+ };
+ 
+ /**
+  * An instance of the built-in SharedArrayBuffer constructor.
+  */
+-class V8_EXPORT SharedArrayBuffer : public Object {
++class V8_EXPORT JSVM_EXPORT SharedArrayBuffer : public Object {
+  public:
+   /**
+    * Data length in bytes.
+    */
+   size_t ByteLength() const;
