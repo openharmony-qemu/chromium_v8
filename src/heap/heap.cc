@@ -1654,7 +1654,7 @@ void Heap::CollectGarbage(
   // MARK_COMPACTOR only: OldGenerationCapacity only changes in major GC.
   if (collector == GarbageCollector::MARK_COMPACTOR) {
     dfx::CheckHeapUsageThreshold(reinterpret_cast<v8::Isolate*>(isolate()),
-                                max_old_generation_size());
+                                MaxOldGenerationSize());
   }
 #endif
 
