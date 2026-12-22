@@ -27,6 +27,9 @@
   'runtime/console-messages-limits': [PASS, SLOW, HEAVY],
   'runtime/regression-732717': [PASS, HEAVY],
   'runtime/regress-520052954': [PASS, ['not asan', SKIP]],
+
+  # Sandbox regression test requiring the memory corruption API.
+  'regress/regress-crbug-568986689': [PASS, ['not memory_corruption_api', SKIP]],
 }],  # ALWAYS
 
 ##############################################################################
