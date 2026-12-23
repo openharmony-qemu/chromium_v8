@@ -280,6 +280,11 @@ class Serializer : public SerializerDeserializer {
     return external_reference_encoder_.TryEncode(addr);
   }
 
+  // Returns true if this serializer serializes the untrusted section of a
+  // split code cache. Exposed trusted objects are then referenced directly
+  // with kTrustedExportRef, without a preceding kIndirectPointerPrefix.
+  virtual bool IsUntrustedSectionSerializer() const { return false; }
+
   // Returns true if the sandboxed external reference was serialized as a
   // reference into the trusted section.
   virtual bool SerializeTrustedExternalReference(

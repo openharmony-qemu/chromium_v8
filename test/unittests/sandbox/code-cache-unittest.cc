@@ -83,7 +83,6 @@ std::vector<uint8_t> BytecodeWrapperWithExport(uint32_t index) {
   object.PutUint30(BytecodeWrapper::kSize / kTaggedSize, "");
   object.Put(Bytecodes::kRootArray, "");
   object.PutUint30(static_cast<uint32_t>(RootIndex::kBytecodeWrapperMap), "");
-  object.Put(Bytecodes::kIndirectPointerPrefix, "");
   object.Put(Bytecodes::kTrustedExportRef, "");
   object.PutUint30(index, "");
   return *object.data();

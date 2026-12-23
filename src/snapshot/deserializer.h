@@ -349,7 +349,12 @@ class Deserializer : public SerializerDeserializer {
   base::Vector<const uint8_t> trusted_payload_;
   std::vector<EncodedExternalReference> external_references_;
   std::vector<IndirectHandle<HeapObject>> untrusted_back_refs_;
-  std::vector<std::pair<uint32_t, UnresolvedForwardRef>> trusted_export_refs_;
+  struct TrustedExportRef {
+    uint32_t index;
+    IndirectHandle<HeapObject> object;
+    int offset;
+  };
+  std::vector<TrustedExportRef> trusted_export_refs_;
 
   // With the sandbox, a code cache has an untrusted and a trusted section.
   // Snapshots and code caches without the sandbox have a single section that

@@ -100,20 +100,14 @@ class SlotAccessorForHeapObject {
     return Write(*value, ref_type, slot_offset, mode);
   }
 
-  int WriteIndirectPointerTo(Tagged<HeapObject> value, WriteBarrierMode mode) {
-    // Only ExposedTrustedObjects can be referenced via indirect pointers, so
-    // we must have one of these objects here. See the comments in
-    // trusted-object.h for more details.
-    DCHECK(IsExposedTrustedObject(value));
-    Tagged<ExposedTrustedObject> object =
-        TrustedCast<ExposedTrustedObject>(value);
-
+  int WriteIndirectPointerTo(Tagged<ExposedTrustedObject> value,
+                             WriteBarrierMode mode) {
     InstanceType instance_type = value->map()->instance_type();
     bool shared = HeapLayout::InAnySharedSpace(value);
     IndirectPointerTag tag =
         IndirectPointerTagFromInstanceType(instance_type, shared);
     IndirectPointerSlot dest = object_->RawIndirectPointerField(offset_, tag);
-    dest.store(object);
+    dest.store(value);
 
     WriteBarrier::ForIndirectPointer(*object_, dest, value, mode);
     return 1;
@@ -165,7 +159,8 @@ class SlotAccessorForRootSlots {
             int slot_offset, WriteBarrierMode mode) {
     return Write(*value, ref_type, slot_offset, mode);
   }
-  int WriteIndirectPointerTo(Tagged<HeapObject> value, WriteBarrierMode mode) {
+  int WriteIndirectPointerTo(Tagged<ExposedTrustedObject> value,
+                             WriteBarrierMode mode) {
     UNREACHABLE();
   }
   int WriteProtectedPointerTo(Tagged<TrustedObject> value,
@@ -209,7 +204,8 @@ class SlotAccessorForHandle {
     *handle_ = value;
     return 1;
   }
-  int WriteIndirectPointerTo(Tagged<HeapObject> value, WriteBarrierMode mode) {
+  int WriteIndirectPointerTo(Tagged<ExposedTrustedObject> value,
+                             WriteBarrierMode mode) {
     UNREACHABLE();
   }
   int WriteProtectedPointerTo(Tagged<TrustedObject> value,
@@ -229,7 +225,10 @@ int Deserializer<IsolateT>::WriteHeapPointer(SlotAccessor slot_accessor,
                                              ReferenceDescriptor descr,
                                              WriteBarrierMode mode) {
   if (descr.is_indirect_pointer) {
-    return slot_accessor.WriteIndirectPointerTo(heap_object, mode);
+    DCHECK(InTrustedSection());
+    DCHECK(IsExposedTrustedObject(heap_object));
+    return slot_accessor.WriteIndirectPointerTo(
+        TrustedCast<ExposedTrustedObject>(heap_object), mode);
   } else {
     return slot_accessor.Write(heap_object, descr.type, 0, mode);
   }
@@ -241,8 +240,12 @@ int Deserializer<IsolateT>::WriteHeapPointer(
     SlotAccessor slot_accessor, DirectHandle<HeapObject> heap_object,
     ReferenceDescriptor descr, WriteBarrierMode mode) {
   if (descr.is_indirect_pointer) {
-    return slot_accessor.WriteIndirectPointerTo(*heap_object, mode);
+    DCHECK(InTrustedSection());
+    DCHECK(IsExposedTrustedObject(*heap_object));
+    return slot_accessor.WriteIndirectPointerTo(
+        TrustedCast<ExposedTrustedObject>(*heap_object), mode);
   } else if (descr.is_protected_pointer) {
+    DCHECK(InTrustedSection());
     DCHECK(IsTrustedObject(*heap_object));
     return slot_accessor.WriteProtectedPointerTo(
         TrustedCast<TrustedObject>(*heap_object), mode);
@@ -466,19 +469,18 @@ void Deserializer<IsolateT>::DeserializeTrustedSection() {
   section_ = Section::kTrusted;
   untrusted_back_refs_ = std::exchange(back_refs_, {});
   hot_objects_.Reset();
-  DirectHandleVector<HeapObject> trusted_exports(isolate());
+  DirectHandleVector<ExposedTrustedObject> trusted_exports(isolate());
   while (source_.Peek() != kSynchronize) {
-    trusted_exports.push_back(ReadObject());
+    trusted_exports.push_back(TrustedCast<ExposedTrustedObject>(ReadObject()));
     DeserializeDeferredObjects();
   }
   DCHECK_EQ(kSynchronize, source_.Get());
-  for (const auto& [index, ref] : trusted_export_refs_) {
+  for (const TrustedExportRef& ref : trusted_export_refs_) {
     // With direct handles, the handle must be copied to the stack before it
     // is dereferenced.
-    DirectHandle<HeapObject> target = trusted_exports[index];
-    WriteHeapPointer(
-        SlotAccessorForHeapObject::ForSlotOffset(ref.object, ref.offset),
-        *target, ref.descr);
+    DirectHandle<ExposedTrustedObject> target = trusted_exports[ref.index];
+    SlotAccessorForHeapObject::ForSlotOffset(ref.object, ref.offset)
+        .WriteIndirectPointerTo(*target, UPDATE_WRITE_BARRIER);
   }
 }
 
@@ -723,13 +725,12 @@ void Deserializer<IsolateT>::PostProcessNewObject(DirectHandle<Map> map,
   }
 
   if (InstanceTypeChecker::IsInstructionStream(instance_type)) {
-    // We flush all code pages after deserializing the startup snapshot.
-    // Hence we only remember each individual code object when deserializing
-    // user code.
-    if (deserializing_user_code()) {
-      new_code_objects_.push_back(TrustedCast<InstructionStream>(obj));
-    }
+    // InstructionStream objects are never serialized.
+    UNREACHABLE();
   } else if (InstanceTypeChecker::IsCode(instance_type)) {
+    // M144 has no OutsideSandboxCast yet; keep the same sandbox check before
+    // the trusted down-cast.
+    SBXCHECK(OutsideSandbox(raw_obj.ptr()));
     Tagged<Code> code = TrustedCast<Code>(raw_obj);
     if (!code->has_instruction_stream()) {
       code->SetInstructionStartForOffHeapBuiltin(
@@ -1556,6 +1557,7 @@ template <typename IsolateT>
 template <typename SlotAccessor>
 int Deserializer<IsolateT>::ReadIndirectPointerPrefix(
     uint8_t data, SlotAccessor slot_accessor) {
+  SBXCHECK(InTrustedSection());
   if (v8_flags.trace_deserialization) {
     PrintF("%*sIndirectPointerPrefix\n", depth_, "");
   }
@@ -1660,15 +1662,14 @@ template <typename SlotAccessor>
 int Deserializer<IsolateT>::ReadTrustedExportRef(uint8_t data,
                                                  SlotAccessor slot_accessor) {
   DCHECK(InUntrustedSection());
+  DCHECK(!next_reference_is_weak_ && !next_reference_is_indirect_pointer_ &&
+         !next_reference_is_protected_pointer);
   uint32_t index = source_.GetUint30();
   if (v8_flags.trace_deserialization) {
     PrintF("%*sTrustedExportRef [%u]\n", depth_, "", index);
   }
-  ReferenceDescriptor descr = GetAndResetNextReferenceDescriptor();
-  DCHECK(descr.is_indirect_pointer);
-  trusted_export_refs_.emplace_back(
-      index, UnresolvedForwardRef(slot_accessor.object(),
-                                  slot_accessor.offset(), descr));
+  trusted_export_refs_.push_back(
+      {index, slot_accessor.object(), slot_accessor.offset()});
   return 1;
 }
 
