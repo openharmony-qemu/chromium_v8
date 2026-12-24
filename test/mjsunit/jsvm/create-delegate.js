@@ -297,6 +297,53 @@ function testDelegateAsInitObject() {
   }, TypeError);
 }
 
+function testDelegateWithWorker() {
+  if (typeof Worker !== 'function') {
+    return;
+  }
+
+  // Initialize the delegate key in the main isolate before using another
+  // isolate. Each isolate must use its own delegate key symbol.
+  __Longque__.createDelegate({ x: 1 });
+  var worker = new Worker(function() {
+    var delegate = __Longque__.createDelegate({ x: 2 });
+    postMessage(String(delegate.x));
+  }, { type: 'function' });
+  assertEquals('2', worker.getMessage());
+  worker.terminate();
+}
+
+function testDelegateStackoverflow() {
+  let sum = 0;
+  {
+    let a = { a: 1 };
+    let c = __Longque__.createDelegate(a, {});
+    let b = Object.create(c);
+    var obj = __Longque__.createDelegate(b, a);
+    assertThrows(() => {
+      sum += obj.a;
+    }, RangeError);
+  }
+  {
+    let a = { a: 1 };
+    let b = __Longque__.createDelegate(a, {});
+    delete a.a;
+    Object.setPrototypeOf(a, b);
+    assertThrows(() => {
+      sum += a.a;
+    }, RangeError);
+  }
+}
+
+function testDelegateWithUninitializedModuleNamespace() {
+  import("./repro-create-delegate-module.js").then(
+    module => {
+      assertInstanceof(module.caughtError, ReferenceError);
+    },
+    () => assertUnreachable(),
+  );
+}
+
 function testVersionConstancy() {
   assertTrue(typeof __Longque__.version === 'number');
   const version = __Longque__.version;
@@ -339,6 +386,9 @@ function createDelegateTest() {
   testPropertyFilterFlagValue();
   testDelegateChain();
   testDelegateAsInitObject();
+  testDelegateWithWorker();
+  testDelegateStackoverflow();
+  testDelegateWithUninitializedModuleNamespace();
 }
 
 createDelegateTest();
