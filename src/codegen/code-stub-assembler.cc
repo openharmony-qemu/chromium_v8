@@ -3612,7 +3612,7 @@ TNode<Float64T> CodeStubAssembler::LoadFixedDoubleArrayElement(
                                     HOLEY_DOUBLE_ELEMENTS));
 #if defined(OHOS_MEM_USAGE_REPORT) && defined(USING_OHOS_WEB)
   CSA_MURCHECK(this,
-             IsOffsetInBounds(offset, LoadAndUntagFixedArrayBaseLength(object),
+             IsOffsetInBounds(offset, LoadFixedArrayBaseLength(object),
                               OFFSET_OF_DATA_START(FixedDoubleArray),
                               HOLEY_DOUBLE_ELEMENTS), 1);
 #endif // OHOS_MEM_USAGE_REPORT && USING_OHOS_WEB
