@@ -4,6 +4,10 @@
 
 #include "src/debug/debug-interface.h"
 
+#include <stdint.h>
+
+#include <vector>
+
 #include "include/v8-function.h"
 #include "src/api/api-inl.h"
 #include "src/base/utils/random-number-generator.h"
@@ -447,13 +451,15 @@ size_t ScriptSource::Length() const {
 }
 
 size_t ScriptSource::Size() const {
+  auto source = Utils::OpenDirectHandle(this);
 #if V8_ENABLE_WEBASSEMBLY
-  MemorySpan<const uint8_t> wasm_bytecode;
-  if (WasmBytecode().To(&wasm_bytecode)) {
-    return wasm_bytecode.size();
+  if (IsForeign(*source)) {
+    return i::Cast<i::Managed<i::wasm::NativeModule>>(*source)
+        ->ptr()
+        ->wire_bytes()
+        .size();
   }
 #endif  // V8_ENABLE_WEBASSEMBLY
-  auto source = Utils::OpenDirectHandle(this);
   if (!IsString(*source)) return 0;
   auto string = i::Cast<i::String>(source);
   return string->length() * (string->IsTwoByteRepresentation() ? 2 : 1);
@@ -466,12 +472,14 @@ MaybeLocal<String> ScriptSource::JavaScriptCode() const {
 }
 
 #if V8_ENABLE_WEBASSEMBLY
-Maybe<MemorySpan<const uint8_t>> ScriptSource::WasmBytecode() const {
+Maybe<std::vector<uint8_t>> ScriptSource::GetWasmBytecode(
+    size_t max_size) const {
   auto source = Utils::OpenDirectHandle(this);
   if (!IsForeign(*source)) return {};
-  base::Vector<const uint8_t> wire_bytes =
-      i::Cast<i::Managed<i::wasm::NativeModule>>(*source)->raw()->wire_bytes();
-  return Just(MemorySpan<const uint8_t>{wire_bytes.begin(), wire_bytes.size()});
+  auto ptr = i::Cast<i::Managed<i::wasm::NativeModule>>(*source)->ptr();
+  base::Vector<const uint8_t> wire_bytes = ptr->wire_bytes();
+  if (wire_bytes.size() > max_size) return Just(std::vector<uint8_t>());
+  return Just(std::vector<uint8_t>(wire_bytes.begin(), wire_bytes.end()));
 }
 #endif  // V8_ENABLE_WEBASSEMBLY
 
@@ -624,9 +632,10 @@ bool Script::GetPossibleBreakpoints(
   i::Handle<i::Script> script = Utils::OpenHandle(this);
 #if V8_ENABLE_WEBASSEMBLY
   if (script->type() == i::Script::Type::kWasm) {
-    i::wasm::NativeModule* native_module = script->wasm_native_module();
-    return i::WasmScript::GetPossibleBreakpoints(native_module, start, end,
-                                                 locations);
+    i::Managed<i::wasm::NativeModule>::Ptr native_module =
+        script->wasm_native_module();
+    return i::WasmScript::GetPossibleBreakpoints(native_module.raw(), start,
+                                                 end, locations);
   }
 #endif  // V8_ENABLE_WEBASSEMBLY
 
@@ -831,7 +840,9 @@ std::vector<WasmScript::DebugSymbols> WasmScript::GetDebugSymbols() const {
   DCHECK_EQ(i::Script::Type::kWasm, script->type());
 
   std::vector<WasmScript::DebugSymbols> debug_symbols;
-  auto symbols = script->wasm_native_module()->module()->debug_symbols;
+  i::Managed<i::wasm::NativeModule>::Ptr native_module =
+      script->wasm_native_module();
+  auto symbols = native_module->module()->debug_symbols;
   for (size_t i = 0; i < symbols.size(); ++i) {
     const i::wasm::WasmDebugSymbols& symbol = symbols[i];
     Maybe<WasmScript::DebugSymbols::Type> type =
@@ -852,7 +863,8 @@ int WasmScript::NumFunctions() const {
   i::DisallowGarbageCollection no_gc;
   auto script = Utils::OpenDirectHandle(this);
   DCHECK_EQ(i::Script::Type::kWasm, script->type());
-  i::wasm::NativeModule* native_module = script->wasm_native_module();
+  i::Managed<i::wasm::NativeModule>::Ptr native_module =
+      script->wasm_native_module();
   const i::wasm::WasmModule* module = native_module->module();
   DCHECK_GE(i::kMaxInt, module->functions.size());
   return static_cast<int>(module->functions.size());
@@ -862,7 +874,8 @@ int WasmScript::NumImportedFunctions() const {
   i::DisallowGarbageCollection no_gc;
   auto script = Utils::OpenDirectHandle(this);
   DCHECK_EQ(i::Script::Type::kWasm, script->type());
-  i::wasm::NativeModule* native_module = script->wasm_native_module();
+  i::Managed<i::wasm::NativeModule>::Ptr native_module =
+      script->wasm_native_module();
   const i::wasm::WasmModule* module = native_module->module();
   DCHECK_GE(i::kMaxInt, module->num_imported_functions);
   return static_cast<int>(module->num_imported_functions);
@@ -872,7 +885,8 @@ std::pair<int, int> WasmScript::GetFunctionRange(int function_index) const {
   i::DisallowGarbageCollection no_gc;
   auto script = Utils::OpenDirectHandle(this);
   DCHECK_EQ(i::Script::Type::kWasm, script->type());
-  i::wasm::NativeModule* native_module = script->wasm_native_module();
+  i::Managed<i::wasm::NativeModule>::Ptr native_module =
+      script->wasm_native_module();
   const i::wasm::WasmModule* module = native_module->module();
   DCHECK_LE(0, function_index);
   DCHECK_GT(module->functions.size(), function_index);
@@ -887,7 +901,8 @@ int WasmScript::GetContainingFunction(int byte_offset) const {
   i::DisallowGarbageCollection no_gc;
   auto script = Utils::OpenDirectHandle(this);
   DCHECK_EQ(i::Script::Type::kWasm, script->type());
-  i::wasm::NativeModule* native_module = script->wasm_native_module();
+  i::Managed<i::wasm::NativeModule>::Ptr native_module =
+      script->wasm_native_module();
   const i::wasm::WasmModule* module = native_module->module();
   DCHECK_LE(0, byte_offset);
 
@@ -899,7 +914,8 @@ void WasmScript::Disassemble(DisassemblyCollector* collector,
   i::DisallowGarbageCollection no_gc;
   auto script = Utils::OpenDirectHandle(this);
   DCHECK_EQ(i::Script::Type::kWasm, script->type());
-  i::wasm::NativeModule* native_module = script->wasm_native_module();
+  i::Managed<i::wasm::NativeModule>::Ptr native_module =
+      script->wasm_native_module();
   const i::wasm::WasmModule* module = native_module->module();
   i::wasm::ModuleWireBytes wire_bytes(native_module->wire_bytes());
   i::wasm::Disassemble(module, wire_bytes, native_module->GetNamesProvider(),
@@ -916,7 +932,8 @@ uint32_t WasmScript::GetFunctionHash(int function_index) {
   i::DisallowGarbageCollection no_gc;
   auto script = Utils::OpenDirectHandle(this);
   DCHECK_EQ(i::Script::Type::kWasm, script->type());
-  i::wasm::NativeModule* native_module = script->wasm_native_module();
+  i::Managed<i::wasm::NativeModule>::Ptr native_module =
+      script->wasm_native_module();
   const i::wasm::WasmModule* module = native_module->module();
   DCHECK_LE(0, function_index);
   DCHECK_GT(module->functions.size(), function_index);
@@ -934,7 +951,8 @@ Maybe<v8::MemorySpan<const uint8_t>> WasmScript::GetModuleBuildId() const {
   i::DisallowGarbageCollection no_gc;
   auto script = Utils::OpenDirectHandle(this);
   DCHECK_EQ(i::Script::Type::kWasm, script->type());
-  i::wasm::NativeModule* native_module = script->wasm_native_module();
+  i::Managed<i::wasm::NativeModule>::Ptr native_module =
+      script->wasm_native_module();
   const i::wasm::WasmModule* wasm_module = native_module->module();
   const i::wasm::WireBytesRef& build_id = wasm_module->build_id;
   if (build_id.is_empty()) {
@@ -948,7 +966,8 @@ Maybe<v8::MemorySpan<const uint8_t>> WasmScript::GetModuleBuildId() const {
 int WasmScript::CodeOffset() const {
   auto script = Utils::OpenDirectHandle(this);
   DCHECK_EQ(i::Script::Type::kWasm, script->type());
-  i::wasm::NativeModule* native_module = script->wasm_native_module();
+  i::Managed<i::wasm::NativeModule>::Ptr native_module =
+      script->wasm_native_module();
   const i::wasm::WasmModule* module = native_module->module();
 
   // If the module contains at least one function, the code offset must have
