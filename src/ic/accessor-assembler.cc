@@ -2611,7 +2611,11 @@ void AccessorAssembler::EmitFastElementsBoundsCheck(
   Comment("Fast elements bounds check");
   Label if_array(this), length_loaded(this, &var_length);
 #if defined(OHOS_MEM_USAGE_REPORT) && defined(USING_OHOS_WEB)
-  CSA_MURCHECK(this, TaggedIsSmi(LoadFixedArrayBaseLength(elements)), 6);
+  CSA_MURCHECK(
+      this,
+      UintPtrLessThanOrEqual(LoadFixedArrayBaseLength(elements),
+                             IntPtrConstant(FixedArrayBase::kMaxLength)),
+      6);
 #endif // OHOS_MEM_USAGE_REPORT && USING_OHOS_WEB
   GotoIf(is_jsarray_condition, &if_array);
   {
