@@ -11,6 +11,7 @@
 #include "src/codegen/script-details.h"
 #include "src/snapshot/serializer.h"
 #include "src/snapshot/snapshot-data.h"
+#include "src/snapshot/snapshot-source-sink.h"
 
 namespace v8 {
 namespace internal {
@@ -61,6 +62,10 @@ static_assert(static_cast<int>(SerializedCodeSanityCheckResult::kLast) == 9);
 
 class CodeSerializer : public Serializer {
  public:
+  // The external pointer tags that a code cache may contain.
+  static constexpr ExternalPointerTag kSerializableExternalPointerTags[] = {
+      kExternalStringResourceTag};
+
   struct OffThreadDeserializeData {
    public:
     bool HasResult() const { return !maybe_result.is_null(); }
@@ -115,10 +120,50 @@ class CodeSerializer : public Serializer {
   void SerializeGeneric(Handle<HeapObject> heap_object, SlotType slot_type);
 
  private:
+  class TrustedSectionSerializer final : public Serializer {
+   public:
+    TrustedSectionSerializer(Isolate* isolate,
+                             CodeSerializer* untrusted_serializer);
+    ~TrustedSectionSerializer() override {
+      OutputStatistics("TrustedSectionSerializer");
+    }
+
+    // Returns the index of |obj| in the exports, adding it if it is new.
+    uint32_t Export(Tagged<HeapObject> obj);
+    uint32_t AddExternalReference(ExternalReferenceEncoder::Value reference,
+                                  ExternalPointerTag tag);
+    void SerializeExports();
+    void FinishSection();
+    const std::vector<uint8_t>* ExternalReferencesPayload() const {
+      return external_references_sink_.data();
+    }
+
+   private:
+    void SerializeObjectImpl(Handle<HeapObject> o,
+                             SlotType slot_type) override;
+    // Puts in-sandbox objects into the untrusted section and refers to them.
+    bool SerializeUntrustedReference(Handle<HeapObject> obj);
+
+    CodeSerializer* const untrusted_serializer_;
+    ObjectCacheIndexMap exports_;
+    GlobalHandleVector<HeapObject> export_queue_;
+    std::vector<EncodedExternalReference> external_references_;
+    SnapshotByteSink external_references_sink_;
+  };
+
   void SerializeObjectImpl(Handle<HeapObject> o, SlotType slot_type) override;
+  bool SerializeTrustedExport(Tagged<HeapObject> obj);
+  bool SerializeTrustedExternalReference(
+      ExternalReferenceEncoder::Value reference,
+      ExternalPointerTag tag) override;
+  void FinishSection() {
+    sink_.Put(kSynchronize, "EndOfUntrustedSection");
+    Pad();
+  }
 
   DISALLOW_GARBAGE_COLLECTION(no_gc_)
   uint32_t source_hash_;
+  TrustedSectionSerializer trusted_serializer_;
 };
 
 // Wrapper around ScriptData to provide code-serializer-specific functionality.
@@ -132,7 +177,10 @@ class SerializedCodeData : public SerializedData {
       kFlagHashOffset + kUInt32Size;
   static const uint32_t kPayloadLengthOffset =
       kReadOnlySnapshotChecksumOffset + kUInt32Size;
-  static const uint32_t kChecksumOffset = kPayloadLengthOffset + kUInt32Size;
+  static const uint32_t kTrustedPayloadLengthOffset =
+      kPayloadLengthOffset + kUInt32Size;
+  static const uint32_t kChecksumOffset =
+      kTrustedPayloadLengthOffset + kUInt32Size;
   static const uint32_t kUnalignedHeaderSize = kChecksumOffset + kUInt32Size;
   static const uint32_t kHeaderSize = POINTER_SIZE_ALIGN(kUnalignedHeaderSize);
 
@@ -155,14 +203,18 @@ class SerializedCodeData : public SerializedData {
       DirectHandle<String> source, const ScriptDetails& script_details,
       SerializedCodeSanityCheckResult* rejection_result);
 
-  // Used when producing.
-  SerializedCodeData(const std::vector<uint8_t>* payload,
+  // Used when producing. The trusted section starts with the external
+  // references.
+  SerializedCodeData(const std::vector<uint8_t>* untrusted_payload,
+                     const std::vector<uint8_t>* external_references_payload,
+                     const std::vector<uint8_t>* trusted_payload,
                      const CodeSerializer* cs);
 
   // Return ScriptData object and relinquish ownership over it to the caller.
   AlignedCachedData* GetScriptData();
 
-  base::Vector<const uint8_t> Payload() const;
+  base::Vector<const uint8_t> UntrustedPayload() const;
+  base::Vector<const uint8_t> TrustedPayload() const;
 
   static uint32_t SourceHash(DirectHandle<String> source,
                              DirectHandle<FixedArray> wrapped_arguments,

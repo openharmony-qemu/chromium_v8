@@ -1087,6 +1087,9 @@ void Serializer::ObjectSerializer::OutputExternalReference(
       sink_->PutRaw(reinterpret_cast<uint8_t*>(&target), target_size,
                     "raw pointer");
     }
+  } else if (sandboxify && serializer_->SerializeTrustedExternalReference(
+                               encoded_reference, tag)) {
+    return;
   } else if (encoded_reference.is_from_api()) {
     if (sandboxify) {
       sink_->Put(kSandboxedApiReference, "SandboxedApiRef");
@@ -1158,12 +1161,18 @@ void Serializer::ObjectSerializer::VisitExternalPointer(
       // resource_data_ is initialized in PostProcessExternalString, and
       // extension_ in PostProcessNewJSReceiver. Serializing them as null also
       // keeps the snapshot deterministic, as both hold values that are only
-      // meaningful within the serializing isolate.
-      value = kNullAddress;
-      tag = kExternalPointerNullTag;
+      // meaningful within the serializing isolate. They are written as raw
+      // data, so that they need no external reference.
+      static_assert(kExternalPointerSlotSize % kTaggedSize == 0);
+      sink_->Put(FixedRawDataWithSize::Encode(kExternalPointerSlotSize >>
+                                              kTaggedSizeLog2),
+                 "FixedRawData");
+      sink_->PutRaw(reinterpret_cast<const uint8_t*>(&kNullExternalPointer),
+                    kExternalPointerSlotSize, "null external pointer");
+    } else {
+      const bool sandboxify = V8_ENABLE_SANDBOX_BOOL;
+      OutputExternalReference(value, kSystemPointerSize, sandboxify, tag);
     }
-    const bool sandboxify = V8_ENABLE_SANDBOX_BOOL;
-    OutputExternalReference(value, kSystemPointerSize, sandboxify, tag);
     bytes_processed_so_far_ += kExternalPointerSlotSize;
   } else {
     // Serialization of external references in other objects is handled
@@ -1421,6 +1430,20 @@ void Serializer::ObjectSerializer::OutputRawData(Address up_to) {
       OutputRawWithCustomField(sink_, object_start, base, bytes_to_output,
                                JSArrayBuffer::kBackingStoreOffset,
                                sizeof(field_value), field_value);
+    } else if (IsUncompiledDataWithoutPreparseDataWithJob(*object_)) {
+      // The job field contains a raw pointer that is not valid after
+      // deserialization, so write zeros instead.
+      static uint8_t field_value[kSystemPointerSize] = {0};
+      OutputRawWithCustomField(
+          sink_, object_start, base, bytes_to_output,
+          offsetof(UncompiledDataWithoutPreparseDataWithJob, job_),
+          sizeof(field_value), field_value);
+    } else if (IsUncompiledDataWithPreparseDataAndJob(*object_)) {
+      static uint8_t field_value[kSystemPointerSize] = {0};
+      OutputRawWithCustomField(
+          sink_, object_start, base, bytes_to_output,
+          offsetof(UncompiledDataWithPreparseDataAndJob, job_),
+          sizeof(field_value), field_value);
     } else if (IsSeqString(*object_)) {
       // SeqStrings may contain padding. Serialize the padding bytes as 0s to
       // make the snapshot content deterministic.

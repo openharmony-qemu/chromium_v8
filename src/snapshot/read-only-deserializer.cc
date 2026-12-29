@@ -151,8 +151,9 @@ class ReadOnlyHeapImageDeserializer final {
 ReadOnlyDeserializer::ReadOnlyDeserializer(Isolate* isolate,
                                            const SnapshotData* data,
                                            bool can_rehash)
-    : Deserializer(isolate, data->Payload(), data->GetMagicNumber(), false,
-                   can_rehash) {}
+    : Deserializer(isolate, data->Payload(), /* trusted_payload */ {},
+                   data->GetMagicNumber(),
+                   /* deserializing_user_code */ false, can_rehash) {}
 
 void ReadOnlyDeserializer::DeserializeIntoIsolate() {
   base::ElapsedTimer timer;

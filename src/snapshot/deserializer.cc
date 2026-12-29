@@ -8,6 +8,7 @@
 
 #include "src/base/logging.h"
 #include "src/codegen/assembler-inl.h"
+#include "src/codegen/external-reference-encoder.h"
 #include "src/codegen/reloc-info-inl.h"
 #include "src/common/assert-scope.h"
 #include "src/common/globals.h"
@@ -321,14 +322,13 @@ int GetNumApiReferences(LocalIsolate* isolate) { return 0; }
 }  // namespace
 
 template <typename IsolateT>
-Deserializer<IsolateT>::Deserializer(IsolateT* isolate,
-                                     base::Vector<const uint8_t> payload,
-                                     uint32_t magic_number,
-                                     bool deserializing_user_code,
-                                     bool can_rehash)
+Deserializer<IsolateT>::Deserializer(
+    IsolateT* isolate, base::Vector<const uint8_t> untrusted_payload,
+    base::Vector<const uint8_t> trusted_payload, uint32_t magic_number,
+    bool deserializing_user_code, bool can_rehash)
     : isolate_(isolate),
       attached_objects_(isolate),
-      source_(payload),
+      source_(untrusted_payload),
       magic_number_(magic_number),
       new_maps_(isolate),
       new_allocation_sites_(isolate),
@@ -339,6 +339,11 @@ Deserializer<IsolateT>::Deserializer(IsolateT* isolate,
       new_scripts_(isolate),
       new_exposed_trusted_objects_(isolate),
       new_descriptor_arrays_(isolate->heap()),
+      trusted_payload_(trusted_payload),
+      // Without the sandbox, trusted objects are part of the untrusted section.
+      section_(deserializing_user_code && V8_ENABLE_SANDBOX_BOOL
+                   ? Section::kUntrusted
+                   : Section::kCombined),
       deserializing_user_code_(deserializing_user_code),
       should_rehash_((v8_flags.rehash_snapshot && can_rehash) ||
                      deserializing_user_code),
@@ -422,6 +427,58 @@ void Deserializer<IsolateT>::DeserializeDeferredObjects() {
   for (int code = source_.Get(); code != kSynchronize; code = source_.Get()) {
     SnapshotSpace space = NewObject::Decode(code);
     ReadObject(space);
+  }
+}
+
+template <typename IsolateT>
+DirectHandle<HeapObject> Deserializer<IsolateT>::DeserializeUntrustedSection() {
+  // The trusted section starts with the external references that the untrusted
+  // section refers to by index.
+  SnapshotByteSource table(trusted_payload_);
+  external_references_.resize(table.GetUint30());
+  if (!external_references_.empty()) {
+    table.CopyRaw(external_references_.data(),
+                  static_cast<int>(external_references_.size() *
+                                   sizeof(EncodedExternalReference)));
+  }
+  trusted_payload_ += table.position();
+  DirectHandle<HeapObject> result = ReadObject();
+  DeserializeDeferredObjects();
+  while (source_.Peek() != kSynchronize) {
+    ReadObject();
+    DeserializeDeferredObjects();
+  }
+#ifdef DEBUG
+  DCHECK_EQ(kSynchronize, source_.Get());
+  while (source_.HasMore()) DCHECK_EQ(kNop, source_.Get());
+  DCHECK_EQ(num_unresolved_forward_refs_, 0);
+  DCHECK(unresolved_forward_refs_.empty());
+#endif
+  return result;
+}
+
+template <typename IsolateT>
+void Deserializer<IsolateT>::DeserializeTrustedSection() {
+  if (v8_flags.trace_deserialization) {
+    PrintF("-- Trusted section\n");
+  }
+  source_.Reset(trusted_payload_);
+  section_ = Section::kTrusted;
+  untrusted_back_refs_ = std::exchange(back_refs_, {});
+  hot_objects_.Reset();
+  DirectHandleVector<HeapObject> trusted_exports(isolate());
+  while (source_.Peek() != kSynchronize) {
+    trusted_exports.push_back(ReadObject());
+    DeserializeDeferredObjects();
+  }
+  DCHECK_EQ(kSynchronize, source_.Get());
+  for (const auto& [index, ref] : trusted_export_refs_) {
+    // With direct handles, the handle must be copied to the stack before it
+    // is dereferenced.
+    DirectHandle<HeapObject> target = trusted_exports[index];
+    WriteHeapPointer(
+        SlotAccessorForHeapObject::ForSlotOffset(ref.object, ref.offset),
+        *target, ref.descr);
   }
 }
 
@@ -1079,6 +1136,12 @@ int Deserializer<IsolateT>::ReadSingleBytecodeData(uint8_t data,
       return ReadJSDispatchEntry(data, slot_accessor);
     case kProtectedPointerPrefix:
       return ReadProtectedPointerPrefix(data, slot_accessor);
+    case kTrustedExportRef:
+      return ReadTrustedExportRef(data, slot_accessor);
+    case kUntrustedRef:
+      return ReadUntrustedRef(data, slot_accessor);
+    case kTrustedExternalRef:
+      return ReadTrustedExternalRef(data, slot_accessor);
     case CASE_RANGE(kRootArrayConstants, 32):
       return ReadRootArrayConstants(data, slot_accessor);
     case CASE_RANGE(kHotObject, 8):
@@ -1271,6 +1334,7 @@ template <typename IsolateT>
 template <typename SlotAccessor>
 int Deserializer<IsolateT>::ReadExternalReference(uint8_t data,
                                                   SlotAccessor slot_accessor) {
+  SBXCHECK(InTrustedSection());
   DCHECK_IMPLIES(data == kSandboxedExternalReference, V8_ENABLE_SANDBOX_BOOL);
   Address address = ReadExternalReferenceCase();
   ExternalPointerTag tag = kExternalPointerNullTag;
@@ -1290,6 +1354,7 @@ template <typename IsolateT>
 template <typename SlotAccessor>
 int Deserializer<IsolateT>::ReadRawExternalReference(
     uint8_t data, SlotAccessor slot_accessor) {
+  SBXCHECK(InTrustedSection());
   DCHECK_IMPLIES(data == kSandboxedExternalReference, V8_ENABLE_SANDBOX_BOOL);
   Address address;
   source_.CopyRaw(&address, kSystemPointerSize);
@@ -1447,17 +1512,9 @@ template <typename IsolateT>
 template <typename SlotAccessor>
 int Deserializer<IsolateT>::ReadApiReference(uint8_t data,
                                              SlotAccessor slot_accessor) {
+  SBXCHECK(InTrustedSection());
   DCHECK_IMPLIES(data == kSandboxedApiReference, V8_ENABLE_SANDBOX_BOOL);
-  uint32_t reference_id = static_cast<uint32_t>(source_.GetUint30());
-  Address address;
-  if (main_thread_isolate()->api_external_references()) {
-    DCHECK_WITH_MSG(reference_id < num_api_references_,
-                    "too few external references provided through the API");
-    address = static_cast<Address>(
-        main_thread_isolate()->api_external_references()[reference_id]);
-  } else {
-    address = reinterpret_cast<Address>(NoExternalReferencesCallback);
-  }
+  Address address = GetApiReferenceAddress(source_.GetUint30());
   ExternalPointerTag tag = kExternalPointerNullTag;
   if (data == kSandboxedApiReference) {
     tag = ReadExternalPointerTag();
@@ -1515,6 +1572,7 @@ template <typename SlotAccessor>
 int Deserializer<IsolateT>::ReadInitializeSelfIndirectPointer(
     uint8_t data, SlotAccessor slot_accessor) {
 #ifdef V8_ENABLE_SANDBOX
+  SBXCHECK(InTrustedSection());
   DCHECK_NE(slot_accessor.object()->address(), kNullAddress);
   DCHECK(IsExposedTrustedObject(*slot_accessor.object()));
   DCHECK_EQ(slot_accessor.offset(),
@@ -1536,6 +1594,7 @@ template <typename IsolateT>
 template <typename SlotAccessor>
 int Deserializer<IsolateT>::ReadAllocateJSDispatchEntry(
     uint8_t data, SlotAccessor slot_accessor) {
+  SBXCHECK(InTrustedSection());
   DCHECK_NE(slot_accessor.object()->address(), kNullAddress);
   DirectHandle<HeapObject> host = slot_accessor.object();
 
@@ -1587,12 +1646,64 @@ template <typename IsolateT>
 template <typename SlotAccessor>
 int Deserializer<IsolateT>::ReadProtectedPointerPrefix(
     uint8_t data, SlotAccessor slot_accessor) {
+  SBXCHECK(InTrustedSection());
   // We shouldn't have two protected pointer prefixes in a row.
   DCHECK(!next_reference_is_protected_pointer);
   // We shouldn't have a protected pointer prefix without a current object.
   DCHECK_NE(slot_accessor.object()->address(), kNullAddress);
   next_reference_is_protected_pointer = true;
   return 0;
+}
+
+template <typename IsolateT>
+template <typename SlotAccessor>
+int Deserializer<IsolateT>::ReadTrustedExportRef(uint8_t data,
+                                                 SlotAccessor slot_accessor) {
+  DCHECK(InUntrustedSection());
+  uint32_t index = source_.GetUint30();
+  if (v8_flags.trace_deserialization) {
+    PrintF("%*sTrustedExportRef [%u]\n", depth_, "", index);
+  }
+  ReferenceDescriptor descr = GetAndResetNextReferenceDescriptor();
+  DCHECK(descr.is_indirect_pointer);
+  trusted_export_refs_.emplace_back(
+      index, UnresolvedForwardRef(slot_accessor.object(),
+                                  slot_accessor.offset(), descr));
+  return 1;
+}
+
+template <typename IsolateT>
+template <typename SlotAccessor>
+int Deserializer<IsolateT>::ReadUntrustedRef(uint8_t data,
+                                             SlotAccessor slot_accessor) {
+  DCHECK(InTrustedSection());
+  uint32_t index = source_.GetUint30();
+  if (v8_flags.trace_deserialization) {
+    PrintF("%*sUntrustedRef [%u]\n", depth_, "", index);
+  }
+  return WriteHeapPointer(slot_accessor, *untrusted_back_refs_[index],
+                          GetAndResetNextReferenceDescriptor());
+}
+
+template <typename IsolateT>
+template <typename SlotAccessor>
+int Deserializer<IsolateT>::ReadTrustedExternalRef(
+    uint8_t data, SlotAccessor slot_accessor) {
+  DCHECK(InUntrustedSection());
+  uint32_t index = source_.GetUint30();
+  EncodedExternalReference entry = external_references_[index];
+  Address address =
+      entry.reference.is_from_api()
+          ? GetApiReferenceAddress(entry.reference.index())
+          : main_thread_isolate()->external_reference_table()->address(
+                entry.reference.index());
+  if (v8_flags.trace_deserialization) {
+    PrintF("%*sTrustedExternalRef [%u] : %" PRIxPTR ", %i\n", depth_, "", index,
+           address, entry.tag);
+  }
+  return WriteExternalPointer(*slot_accessor.object(),
+                              slot_accessor.external_pointer_slot(entry.tag),
+                              address, entry.tag);
 }
 
 template <typename IsolateT>
@@ -1688,19 +1799,39 @@ int Deserializer<IsolateT>::ReadFixedRepeatRoot(uint8_t data,
 
 template <typename IsolateT>
 Address Deserializer<IsolateT>::ReadExternalReferenceCase() {
+  DCHECK(InTrustedSection());
   uint32_t reference_id = static_cast<uint32_t>(source_.GetUint30());
   return main_thread_isolate()->external_reference_table()->address(
       reference_id);
 }
 
 template <typename IsolateT>
+Address Deserializer<IsolateT>::GetApiReferenceAddress(uint32_t reference_id) {
+  if (main_thread_isolate()->api_external_references()) {
+    DCHECK_WITH_MSG(reference_id < num_api_references_,
+                    "too few external references provided through the API");
+    return static_cast<Address>(
+        main_thread_isolate()->api_external_references()[reference_id]);
+  }
+  return reinterpret_cast<Address>(NoExternalReferencesCallback);
+}
+
+template <typename IsolateT>
 ExternalPointerTag Deserializer<IsolateT>::ReadExternalPointerTag() {
+  DCHECK(InTrustedSection());
   return static_cast<ExternalPointerTag>(source_.GetUint30());
 }
 
 template <typename IsolateT>
 Tagged<HeapObject> Deserializer<IsolateT>::Allocate(
     AllocationType allocation, int size, AllocationAlignment alignment) {
+  // The untrusted section can only allocate inside the sandbox. Strings can be
+  // allocated in the shared heap, see ReadObject.
+  SBXCHECK_IMPLIES(InUntrustedSection(),
+                   allocation == AllocationType::kOld ||
+                       allocation == AllocationType::kSharedOld);
+  DCHECK_IMPLIES(section_ == Section::kTrusted,
+                 allocation == AllocationType::kTrusted);
 #ifdef DEBUG
   if (!previous_allocation_obj_.is_null()) {
     // Make sure that the previous object is initialized sufficiently to
