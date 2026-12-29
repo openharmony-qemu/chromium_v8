@@ -2701,6 +2701,7 @@ class Heap final {
   friend class heap::HeapTester;
   FRIEND_TEST(SpacesTest, InlineAllocationObserverCadence);
   FRIEND_TEST(SpacesTest, AllocationObserver);
+  FRIEND_TEST(HeapAllocatorTest, BackgroundLightRetryAtHeapLimit);
   friend class HeapInternalsBase;
 };
 
