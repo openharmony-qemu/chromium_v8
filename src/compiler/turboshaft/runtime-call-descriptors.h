@@ -209,7 +209,9 @@ struct runtime : CallDescriptorBuilder {
     using Arguments = NoArguments;
     using returns_t = V<Object>;
 
-    static constexpr bool kCanTriggerLazyDeopt = true;
+    // Termination never resumes in JS, and Isolate::Throw does not walk frames
+    // to construct a message for termination exceptions.
+    static constexpr bool kCanTriggerLazyDeopt = false;
     static constexpr Operator::Properties kProperties = Operator::kNoDeopt;
   };
 

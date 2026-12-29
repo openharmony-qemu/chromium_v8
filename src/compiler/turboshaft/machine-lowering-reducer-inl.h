@@ -2377,7 +2377,7 @@ class MachineLoweringReducer : public Next {
         // TerminationRequested.
         IF (UNLIKELY(__ TaggedEqual(result, __ TagSmi(1)))) {
           __ template CallRuntime<runtime::TerminateExecution>(
-              frame_state, __ NoContextConstant(), {}, LazyDeoptOnThrow::kNo);
+              __ NoContextConstant(), {});
         }
 
         // Check for exception sentinel: Smi 0 is returned to signal
