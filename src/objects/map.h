@@ -939,6 +939,9 @@ class Map : public TorqueGeneratedMap<Map, HeapObject> {
   }
   static inline Tagged<Map> GetMapFor(ReadOnlyRoots roots, InstanceType type);
 
+  // Returns true if this map belongs to the initial Array.prototype or
+  // Object.prototype of any native context (i.e. objects guarded by the
+  // isolate-wide "no elements" protector).
   bool IsMapInArrayPrototypeChain(Isolate* isolate) const;
 
   // Dispatched behavior.
