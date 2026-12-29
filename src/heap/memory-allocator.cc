@@ -387,7 +387,7 @@ void MemoryAllocator::PreFreeMemory(MutablePageMetadata* chunk_metadata) {
 void MemoryAllocator::PerformFreeMemory(MutablePageMetadata* chunk_metadata) {
   DCHECK(chunk_metadata->is_unregistered());
   DCHECK(chunk_metadata->is_pre_freed());
-  DCHECK(!chunk_metadata->IsReadOnlyPageMetadata());
+  DCHECK(!chunk_metadata->Chunk()->InReadOnlySpace());
 
   DeleteMemoryChunk(chunk_metadata);
 }

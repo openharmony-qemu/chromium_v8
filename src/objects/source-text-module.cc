@@ -118,8 +118,8 @@ void SourceTextModule::VerifyRequestedModules() const {
   DisallowGarbageCollection no_gc;
   Tagged<FixedArray> requests = info()->module_requests();
   Tagged<FixedArray> modules = requested_modules();
-  uint32_t len = modules->ulength().value();
-  CHECK_EQ(len, requests->ulength().value());
+  uint32_t len = modules->ulength();
+  CHECK_EQ(len, requests->ulength());
   if (status() >= kLinked) {
     for (uint32_t i = 0; i < len; ++i) {
       Tagged<ModuleRequest> req = Cast<ModuleRequest>(requests->get(i));
