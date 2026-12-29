@@ -82,6 +82,13 @@ class TrustedHeapLayout final : public AllStatic {
   // instance. This is equivalent to !InReadOnlySpace except during
   // serialization.
   static V8_INLINE bool IsOwnedByAnyHeap(Tagged<HeapObject> object);
+
+  // Returns whether `object` is in the young generation.
+  static V8_INLINE bool InYoungGeneration(Tagged<HeapObject> object);
+
+ private:
+  V8_EXPORT_PRIVATE static bool InYoungGenerationForStickyMarkbits(
+      Tagged<HeapObject> object);
 };
 
 }  // namespace v8::internal
