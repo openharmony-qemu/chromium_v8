@@ -92,8 +92,8 @@ MaybeDirectHandle<JSReceiver> JSSegmentIterator::Next(
   STACK_CHECK(isolate, MaybeDirectHandle<JSReceiver>());
 
   Factory* factory = isolate->factory();
-  IcuBreakIteratorWithText* const iterator_with_text =
-      segment_iterator->icu_iterator_with_text()->raw();
+  Managed<IcuBreakIteratorWithText>::Ptr iterator_with_text =
+      segment_iterator->icu_iterator_with_text()->ptr();
   icu::BreakIterator* const icu_break_iterator = iterator_with_text->iterator();
   // 5. Let startIndex be iterator.[[IteratedStringNextSegmentCodeUnitIndex]].
   int32_t start_index = icu_break_iterator->current();

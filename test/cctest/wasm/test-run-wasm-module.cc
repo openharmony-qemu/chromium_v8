@@ -8,6 +8,7 @@
 #include <atomic>
 
 #include "src/api/api-inl.h"
+#include "src/objects/managed.h"
 #include "src/objects/objects-inl.h"
 #include "src/snapshot/code-serializer.h"
 #include "src/utils/version.h"
