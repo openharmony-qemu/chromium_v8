@@ -223,6 +223,9 @@ class V8_EXPORT_PRIVATE JSDispatchTable
   // Retrieves the parameter count of the entry referenced by the given handle.
   inline uint16_t GetParameterCount(JSDispatchHandle handle);
 
+  // Returns whether the referenced entry is free or uninitialized.
+  inline bool IsFreelistOrUninitializedEntry(JSDispatchHandle handle) const;
+
   // Updates the entry referenced by the given handle to the given Code and its
   // entrypoint. The code must be compatible with the specified entry. In
   // particular, the two must use the same parameter count.
