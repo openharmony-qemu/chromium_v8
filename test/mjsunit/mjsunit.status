@@ -36,6 +36,12 @@
   'harmony/shadowrealm-skip*': [SKIP],
   'harmony/async-module-ordinal-reset/skip*': [SKIP],
   'regress/modules-skip*': [SKIP],
+  # Regression test for crbug.com/529641841 (backported with the fix for that
+  # bug) requires the upstream JS_BUNDLE test framework and the --bundle d8
+  # flag, neither of which exists on this baseline; static import defer in
+  # plain d8 module runs is also unsupported here (SourceTextModule::
+  # PrepareInstantiate hits UNREACHABLE for ModuleImportPhase::kDeferred).
+  'harmony/modules-import-defer-stack-overflow-on-sync-eval': [SKIP],
   'wasm/exceptions-utils': [SKIP],
   'wasm/gc-js-interop-helpers': [SKIP],
   'wasm/gc-js-interop-export': [SKIP],
