@@ -2,6 +2,8 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+#include <algorithm>
+#include <cstring>
 #include <memory>
 #include <vector>
 
@@ -13,11 +15,13 @@
 #include "src/objects/script-inl.h"
 #include "src/objects/shared-function-info-inl.h"
 #include "src/objects/swiss-name-dictionary-inl.h"
+#include "src/objects/string-inl.h"
 #include "src/roots/roots.h"
 #include "src/snapshot/code-serializer.h"
 #include "src/snapshot/serializer-deserializer.h"
 #include "src/snapshot/snapshot-source-sink.h"
 #include "src/snapshot/snapshot-utils.h"
+#include "test/common/flag-utils.h"
 #include "test/unittests/test-utils.h"
 #include "testing/gtest/include/gtest/gtest.h"
 
@@ -39,6 +43,7 @@ constexpr char kSource[] = "function f() { return 42; }; f();";
 struct Bytecodes : public SerializerDeserializer {
   using SerializerDeserializer::Bytecode;
   using enum Bytecode;
+  using SerializerDeserializer::NewObject;
 };
 
 void SetHeaderValue(std::vector<uint8_t>* data, uint32_t offset,
@@ -167,6 +172,119 @@ TEST(SnapshotByteSourceBoundsTest, ExactLengthHeader) {
   SnapshotByteSource source(bytes, sizeof(bytes));
   EXPECT_EQ(0u, source.GetUint32());
   EXPECT_FALSE(source.HasMore());
+}
+
+namespace {
+
+// A one-byte external string resource with static storage, as used by the
+// off-thread code cache regression tests below.
+class StaticOneByteResource : public v8::String::ExternalOneByteStringResource {
+ public:
+  explicit StaticOneByteResource(const char* data)
+      : data_(data), length_(strlen(data)) {}
+  const char* data() const override { return data_; }
+  size_t length() const override { return length_; }
+  void Dispose() override {}
+
+ private:
+  const char* data_;
+  size_t length_;
+};
+
+}  // namespace
+
+// With --stress-background-compile, the code cache is deserialized on
+// a background thread. Corrupted in-sandbox data must not let the background
+// deserializer thread reach the main-thread-only LocalIsolate::AsIsolate
+// (upstream Chromium issue 592453996: the DCHECK-only boundary lets it corrupt
+// out-of-sandbox state; the SBXCHECK turns the boundary into a release-mode
+// crash). Adapted from upstream
+// https://chromium-review.googlesource.com/c/v8/v8/+/8880925: this branch reads
+// the object size before the map, unlike upstream main.
+TEST_F(CodeCacheBoundsTest, OffThreadExternalString) {
+  FlagScope<bool> stress_background_compile(&v8_flags.stress_background_compile,
+                                            true);
+
+  static constexpr char kExternalData[] = "hello";
+  v8::Local<v8::String> live_external =
+      v8::String::NewExternalOneByte(
+          isolate(), new StaticOneByteResource(kExternalData))
+          .ToLocalChecked();
+  DirectHandle<String> raw_live = Utils::OpenDirectHandle(*live_external);
+  CppHeapPointerHandle resource_handle =
+      base::ReadUnalignedValue<CppHeapPointerHandle>(
+          raw_live->address() + Internals::kStringResourceOffset);
+
+  constexpr uint32_t kPayloadSlots =
+      sizeof(ExternalOneByteString) / kTaggedSize - 1;
+  static_assert(sizeof(ExternalOneByteString) % kTaggedSize == 0);
+  static_assert(kCppHeapPointerSlotSize == kTaggedSize);
+  static_assert(Internals::kStringResourceOffset >= kTaggedSize);
+  static_assert(Internals::kStringResourceOffset % kTaggedSize == 0);
+
+  uint32_t payload[kPayloadSlots] = {};
+  payload[(offsetof(String, length_) - kTaggedSize) / kTaggedSize] =
+      sizeof(kExternalData) - 1;
+  payload[(Internals::kStringResourceOffset - kTaggedSize) / kTaggedSize] =
+      resource_handle;
+
+  SnapshotByteSink extra_object;
+  extra_object.Put(Bytecodes::NewObject::Encode(SnapshotSpace::kOld), "");
+  // This branch reads the object size before the map, unlike upstream main.
+  extra_object.PutUint30(sizeof(ExternalOneByteString) / kTaggedSize, "");
+  extra_object.Put(Bytecodes::kRootArray, "");
+  extra_object.PutUint30(
+      static_cast<uint32_t>(RootIndex::kExternalOneByteStringMap), "");
+  extra_object.Put(Bytecodes::kVariableRawData, "");
+  extra_object.PutUint30(kPayloadSlots, "");
+  extra_object.PutRaw(reinterpret_cast<const uint8_t*>(payload),
+                      sizeof(payload), "");
+
+  std::vector<uint8_t> cache = MakeCodeCache(extra_object);
+
+  ASSERT_DEATH_IF_SUPPORTED(Consume(cache),
+                            EXPECTED_CHECK_WITH_MSG("is_main_thread()"));
+}
+
+// Same background-thread boundary, via the String::MakeThin path exercised
+// when the deserialized external string collides with an existing internalized
+// string.
+TEST_F(CodeCacheBoundsTest, OffThreadExternalStringMakeThin) {
+  FlagScope<bool> stress_background_compile(&v8_flags.stress_background_compile,
+                                            true);
+
+  static constexpr char kExternalData[] = "hello";
+  i_isolate()->factory()->InternalizeUtf8String(kExternalData);
+  v8::Local<v8::String> live_external =
+      v8::String::NewExternalOneByte(
+          isolate(), new StaticOneByteResource(kExternalData))
+          .ToLocalChecked();
+  DirectHandle<String> raw_live = Utils::OpenDirectHandle(*live_external);
+
+  constexpr uint32_t kPayloadSlots =
+      sizeof(ExternalOneByteString) / kTaggedSize - 1;
+  uint32_t payload[kPayloadSlots] = {};
+  std::memcpy(payload,
+              reinterpret_cast<const void*>(raw_live->address() + kTaggedSize),
+              sizeof(payload));
+
+  SnapshotByteSink extra_object;
+  extra_object.Put(Bytecodes::NewObject::Encode(SnapshotSpace::kOld), "");
+  // This branch reads the object size before the map, unlike upstream main.
+  extra_object.PutUint30(sizeof(ExternalOneByteString) / kTaggedSize, "");
+  extra_object.Put(Bytecodes::kRootArray, "");
+  extra_object.PutUint30(
+      static_cast<uint32_t>(RootIndex::kExternalInternalizedOneByteStringMap),
+      "");
+  extra_object.Put(Bytecodes::kVariableRawData, "");
+  extra_object.PutUint30(kPayloadSlots, "");
+  extra_object.PutRaw(reinterpret_cast<const uint8_t*>(payload),
+                      sizeof(payload), "");
+
+  std::vector<uint8_t> cache = MakeCodeCache(extra_object);
+
+  ASSERT_DEATH_IF_SUPPORTED(Consume(cache),
+                            EXPECTED_CHECK_WITH_MSG("is_main_thread()"));
 }
 
 #undef EXPECTED_CHECK_WITH_MSG
