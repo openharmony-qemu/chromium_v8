@@ -874,10 +874,10 @@ TEST_F(CompilerTest, FailedConcurrentCompileReleasesZones) {
   if (!v8_flags.turbofan || !i_isolate()->concurrent_recompilation_enabled()) {
     return;
   }
-  v8_flags.allow_natives_syntax.Set(true);
-  v8_flags.compilation_cache.Set(false);
+  v8_flags.allow_natives_syntax = true;
+  v8_flags.compilation_cache = false;
 #if V8_ENABLE_SPARKPLUG
-  v8_flags.baseline_batch_compilation.Set(false);
+  v8_flags.baseline_batch_compilation = false;
 #endif
 
   // Keeping 1100 distinct values live across an earlier non-inlined call `cb()`

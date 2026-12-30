@@ -104,6 +104,12 @@ class PointerTableTest : public TestWithContext {
   }
 };
 
+// M144's CppHeapPointerTag has no kFirstObjectWrappableTag (added upstream in
+// the Wrappable-tag rework). Upstream defines it as 1, which lies in the
+// embedder-reserved tag range that also exists here.
+constexpr CppHeapPointerTag kFirstObjectWrappableTag =
+    static_cast<CppHeapPointerTag>(1);
+
 struct DummyAddress {
   // NOLINTNEXTLINE
   operator Address() const { return reinterpret_cast<Address>(&value); }
@@ -135,7 +141,7 @@ TEST_F(PointerTableTest, ExternalPointerTableCompaction) {
   // are marked.
   MarkAll(table, space.get(), handles, kLastExternalTypeTag);
   table.Mark(space.get(), *target_loc,
-             reinterpret_cast<Address>(target_loc.get()));
+             reinterpret_cast<Address>(target_loc.get()), kLastExternalTypeTag);
   table.SweepAndCompact(space.get(), i_isolate()->counters());
   CHECK_EQ(2, space->NumSegmentsForTesting());
   CHECK_GE(space->freelist_length(), 1u);
@@ -165,14 +171,14 @@ TEST_F(PointerTableTest, CppHeapPointerTableCompaction) {
   // Allocate one entry that will be dead (unmarked) to leave a free slot in the
   // first segment.
   auto dead_handle = AllocateEntry(table, space.get(), val1,
-                                   CppHeapPointerTag::kFirstObjectWrappableTag);
+                                   kFirstObjectWrappableTag);
 
   auto handles = FillFirstSegment(table, space.get(), val1,
-                                  CppHeapPointerTag::kFirstObjectWrappableTag);
+                                  kFirstObjectWrappableTag);
 
   // Allocate one more entry, which must end up on a new segment.
   auto target_loc = AllocateEntry(table, space.get(), val2,
-                                  CppHeapPointerTag::kFirstObjectWrappableTag);
+                                  kFirstObjectWrappableTag);
   CHECK_EQ(2, space->NumSegmentsForTesting());
   CppHeapPointerHandle original_handle = *target_loc;
 
@@ -198,7 +204,7 @@ TEST_F(PointerTableTest, CppHeapPointerTableCompaction) {
   CHECK_EQ(1, space->NumSegmentsForTesting());
   CHECK_NE(original_handle, *target_loc);
   CHECK_EQ(val2,
-           table.Get(*target_loc, CppHeapPointerTag::kFirstObjectWrappableTag));
+           table.Get(*target_loc, kFirstObjectWrappableTag));
 }
 
 TEST_F(PointerTableTest, CppHeapPointerTableFieldInvalidation) {
@@ -210,14 +216,14 @@ TEST_F(PointerTableTest, CppHeapPointerTableFieldInvalidation) {
   // Allocate one entry that will be dead (unmarked) to leave a free slot in the
   // first segment.
   auto dead_handle = AllocateEntry(table, space.get(), val,
-                                   CppHeapPointerTag::kFirstObjectWrappableTag);
+                                   kFirstObjectWrappableTag);
 
   auto handles = FillFirstSegment(table, space.get(), val,
-                                  CppHeapPointerTag::kFirstObjectWrappableTag);
+                                  kFirstObjectWrappableTag);
 
   // Allocate entry on second segment.
   auto target_loc = AllocateEntry(table, space.get(), val,
-                                  CppHeapPointerTag::kFirstObjectWrappableTag);
+                                  kFirstObjectWrappableTag);
   CHECK_EQ(2, space->NumSegmentsForTesting());
   CppHeapPointerHandle handle_before_sweep = *target_loc;
 
@@ -261,18 +267,18 @@ TEST_F(PointerTableTest, CppHeapPointerTableHandleOverwriteBailouts) {
   // Allocate two entries that will be dead (unmarked) to leave free slots in
   // the first segment.
   auto dead_handle1 = AllocateEntry(
-      table, space.get(), val1, CppHeapPointerTag::kFirstObjectWrappableTag);
+      table, space.get(), val1, kFirstObjectWrappableTag);
   auto dead_handle2 = AllocateEntry(
-      table, space.get(), val1, CppHeapPointerTag::kFirstObjectWrappableTag);
+      table, space.get(), val1, kFirstObjectWrappableTag);
 
   auto handles = FillFirstSegment(table, space.get(), val1,
-                                  CppHeapPointerTag::kFirstObjectWrappableTag);
+                                  kFirstObjectWrappableTag);
 
   // Allocate two entries on second segment.
   auto target_loc_null = AllocateEntry(
-      table, space.get(), val2, CppHeapPointerTag::kFirstObjectWrappableTag);
+      table, space.get(), val2, kFirstObjectWrappableTag);
   auto target_loc_valid = AllocateEntry(
-      table, space.get(), val2, CppHeapPointerTag::kFirstObjectWrappableTag);
+      table, space.get(), val2, kFirstObjectWrappableTag);
   CHECK_EQ(2, space->NumSegmentsForTesting());
 
   // Free slots 0 and 1 on first segment by marking the other handles.
@@ -310,7 +316,7 @@ TEST_F(PointerTableTest, CppHeapPointerTableHandleOverwriteBailouts) {
   CHECK_EQ(kNullCppHeapPointerHandle, *target_loc_null);
   CHECK_EQ(pre_frontier_handle, *target_loc_valid);
   CHECK_EQ(val1, table.Get(*target_loc_valid,
-                           CppHeapPointerTag::kFirstObjectWrappableTag));
+                           kFirstObjectWrappableTag));
 }
 
 TEST_F(PointerTableTest, ExternalPointerTableFieldInvalidation) {
