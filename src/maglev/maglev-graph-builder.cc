@@ -3414,7 +3414,11 @@ ReduceResult MaglevGraphBuilder::VisitLdaImmutableContextSlot() {
   ValueNode* context = LoadRegister(0);
   int slot_index = iterator_.GetContextSlotOperand(1);
   size_t depth = iterator_.GetUnsignedImmediateOperand(2);
-  BuildLoadContextSlot(context, depth, slot_index, kImmutable,
+  // The debugger may have mutated a kNotAssigned context slot at runtime.
+  ContextSlotMutability mutability =
+      broker()->is_context_slot_not_assigned_unreliable() ? kMutable
+                                                          : kImmutable;
+  BuildLoadContextSlot(context, depth, slot_index, mutability,
                        ContextMode::kNoContextCells);
   return ReduceResult::Done();
 }
@@ -3435,7 +3439,11 @@ ReduceResult MaglevGraphBuilder::VisitLdaCurrentContextSlot() {
 ReduceResult MaglevGraphBuilder::VisitLdaImmutableCurrentContextSlot() {
   ValueNode* context = GetContext();
   int slot_index = iterator_.GetContextSlotOperand(0);
-  BuildLoadContextSlot(context, 0, slot_index, kImmutable,
+  // The debugger may have mutated a kNotAssigned context slot at runtime.
+  ContextSlotMutability mutability =
+      broker()->is_context_slot_not_assigned_unreliable() ? kMutable
+                                                          : kImmutable;
+  BuildLoadContextSlot(context, 0, slot_index, mutability,
                        ContextMode::kNoContextCells);
   return ReduceResult::Done();
 }
