@@ -4,6 +4,7 @@
 
 #include "src/codegen/source-position-table.h"
 
+#include "src/base/bit-field.h"
 #include "src/base/export-template.h"
 #include "src/base/logging.h"
 #include "src/common/assert-scope.h"
@@ -24,9 +25,17 @@ namespace internal {
 // where each byte contains 7 bits of payload data, and 1 'more' bit that
 // determines whether additional bytes follow. Additionally:
 // - we record the difference from the previous position,
-// - we just stuff one bit for the type into the code offset,
+// - we stuff 2 flag bits (is_statement, is_breakable) into the code offset
+//   delta,
 // - we write least-significant bits first,
 // - we use zig-zag encoding to encode both positive and negative numbers.
+//
+// Each entry is therefore two VLQ numbers:
+//   1. header:          (code_offset delta << 2) | flags   (unsigned)
+//   2. source position: delta                              (zig-zag signed)
+// Example: previous entry {code_offset 10, source 100}, new entry
+// {code_offset 14, source 90, statement}. The header is (4 << 2) | 0b01 = 17
+// (one byte). The source delta is -10, written zig-zag as 19 (one byte).
 
 namespace {
 
@@ -34,27 +43,20 @@ namespace {
 using MoreBit = base::BitField8<bool, 7, 1>;
 using ValueBits = base::BitField8<unsigned, 0, 7>;
 
-// Helper: Add the offsets from 'other' to 'value'. Also set is_statement.
-void AddAndSetEntry(PositionTableEntry* value,
-                    const PositionTableEntry& other) {
-  value->code_offset += other.code_offset;
-  DCHECK_IMPLIES(value->code_offset != kFunctionEntryBytecodeOffset,
-                 value->code_offset >= 0);
-  value->source_position += other.source_position;
-  DCHECK_LE(0, value->source_position);
-  value->is_statement = other.is_statement;
-  value->is_breakable = other.is_breakable;
-}
-
-// Helper: Subtract the offsets from 'other' from 'value'.
-void SubtractFromEntry(PositionTableEntry* value,
-                       const PositionTableEntry& other) {
-  value->code_offset -= other.code_offset;
-  value->source_position -= other.source_position;
-}
+// Entry header layout (one uint64_t, written with EncodeUInt):
+//   bit 0:     is_statement
+//   bit 1:     is_breakable
+//   bits 2-33: code_offset delta, never negative because code offsets only
+//              grow.
+// The largest delta is kMaxInt - kFunctionEntryBytecodeOffset = 2^31: the
+// first entry may sit at -1 and the next one at kMaxInt.
+using IsStatementBit = base::BitField64<bool, 0, 1>;
+using IsBreakableBit = IsStatementBit::Next<bool, 1>;
+using CodeOffsetDeltaBits = IsBreakableBit::Next<uint32_t, 32>;
 
 template <typename T>
 inline void EncodeUInt(ZoneVector<uint8_t>* bytes, T value) {
+  static_assert(std::is_unsigned_v<T>);
   bool more;
   do {
     more = value > ValueBits::kMax;
@@ -78,25 +80,33 @@ inline void EncodeInt(ZoneVector<uint8_t>* bytes, T value) {
   EncodeUInt(bytes, encoded);
 }
 
-// Encode a PositionTableEntry.
-void EncodeEntry(ZoneVector<uint8_t>* bytes, const PositionTableEntry& entry) {
+// Appends 'entry' to 'bytes', encoded relative to 'previous' (the entry
+// written just before it, or a default entry for the first one).
+// 'previous' is passed instead of a precomputed delta entry because the delta
+// can be 2^31, which does not fit in PositionTableEntry::code_offset (int).
+void EncodeEntry(ZoneVector<uint8_t>* bytes, const PositionTableEntry& entry,
+                 const PositionTableEntry& previous) {
   // We only accept ascending code offsets.
-  DCHECK_LE(0, entry.code_offset);
+  DCHECK_LE(previous.code_offset, entry.code_offset);
   // All but the first entry must be *strictly* ascending (no two entries for
   // the same position).
   // TODO(11496): This DCHECK fails tests.
-  // DCHECK_IMPLIES(!bytes->empty(), entry.code_offset > 0);
-  // The least significant bit is used to encode is_breakable.
-  // The second least significant bit is used to encode is_statement.
-  uint32_t encoded_entry = (entry.code_offset << 2) |
-                           (entry.is_breakable << 1) | (entry.is_statement);
+  // DCHECK_IMPLIES(!bytes->empty(), entry.code_offset > previous.code_offset);
+  // Use 64-bit math: the first delta can be kMaxInt - (-1) = 2^31.
+  uint32_t code_offset_delta =
+      static_cast<uint32_t>(int64_t{entry.code_offset} - previous.code_offset);
+  int64_t source_position = entry.source_position - previous.source_position;
+  uint64_t encoded_entry = CodeOffsetDeltaBits::encode(code_offset_delta) |
+                           IsBreakableBit::encode(entry.is_breakable) |
+                           IsStatementBit::encode(entry.is_statement);
 
   EncodeUInt(bytes, encoded_entry);
-  EncodeInt(bytes, entry.source_position);
+  EncodeInt(bytes, source_position);
 }
 
 template <typename T>
 T DecodeUInt(base::Vector<const uint8_t> bytes, int* index) {
+  static_assert(std::is_unsigned_v<T>);
   uint8_t current;
   int shift = 0;
   T decoded = 0;
@@ -108,7 +118,6 @@ T DecodeUInt(base::Vector<const uint8_t> bytes, int* index) {
     more = MoreBit::decode(current);
     shift += ValueBits::kSize;
   } while (more);
-  DCHECK_GE(decoded, 0);
   return decoded;
 }
 
@@ -122,15 +131,24 @@ T DecodeInt(base::Vector<const uint8_t> bytes, int* index) {
   return result;
 }
 
+// Reads the entry at '*index' and advances '*index' past it. This is the
+// inverse of EncodeEntry: on entry 'current' holds the previous entry, and on
+// exit it holds the decoded entry. The update is in place because each entry
+// is stored relative to the one before it.
 void DecodeEntry(base::Vector<const uint8_t> bytes, int* index,
-                 PositionTableEntry* entry) {
-  // The least significant bit is used to encode is_breakable.
-  // The second least significant bit is used to encode is_statement.
-  int tmp = DecodeUInt<int>(bytes, index);
-  entry->code_offset = tmp >> 2;
-  entry->is_breakable = (tmp & 0b10) >> 1;
-  entry->is_statement = tmp & 1;
-  entry->source_position = DecodeInt<int64_t>(bytes, index);
+                 PositionTableEntry* current) {
+  uint64_t header = DecodeUInt<uint64_t>(bytes, index);
+  int64_t next_code_offset =
+      int64_t{current->code_offset} +
+      static_cast<int64_t>(CodeOffsetDeltaBits::decode(header));
+  DCHECK_LE(next_code_offset, kMaxInt);
+  current->code_offset = static_cast<int>(next_code_offset);
+  DCHECK_IMPLIES(current->code_offset != kFunctionEntryBytecodeOffset,
+                 current->code_offset >= 0);
+  current->source_position += DecodeInt<int64_t>(bytes, index);
+  DCHECK_LE(0, current->source_position);
+  current->is_statement = IsStatementBit::decode(header);
+  current->is_breakable = IsBreakableBit::decode(header);
 }
 
 base::Vector<const uint8_t> VectorFromByteArray(
@@ -149,6 +167,7 @@ void CheckTableEquals(const ZoneVector<PositionTableEntry>& raw_entries,
     DCHECK_EQ(encoded->code_offset(), raw->code_offset);
     DCHECK_EQ(encoded->source_position().raw(), raw->source_position);
     DCHECK_EQ(encoded->is_statement(), raw->is_statement);
+    DCHECK_EQ(encoded->is_breakable(), raw->is_breakable);
   }
   DCHECK(raw == raw_entries.end());
 }
@@ -178,9 +197,7 @@ void SourcePositionTableBuilder::AddPosition(size_t code_offset,
 
 V8_INLINE void SourcePositionTableBuilder::AddEntry(
     const PositionTableEntry& entry) {
-  PositionTableEntry tmp(entry);
-  SubtractFromEntry(&tmp, previous_);
-  EncodeEntry(&bytes_, tmp);
+  EncodeEntry(&bytes_, entry, previous_);
   previous_ = entry;
 #ifdef ENABLE_SLOW_DCHECKS
   raw_entries_.push_back(entry);
@@ -290,9 +307,7 @@ void SourcePositionTableIterator::Advance() {
     if (index_ >= bytes.length()) {
       index_ = kDone;
     } else {
-      PositionTableEntry tmp;
-      DecodeEntry(bytes, &index_, &tmp);
-      AddAndSetEntry(&current_, tmp);
+      DecodeEntry(bytes, &index_, &current_);
       SourcePosition p = source_position();
       filter_satisfied =
           (iteration_filter_ == kAll) ||
