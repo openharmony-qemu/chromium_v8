@@ -152,6 +152,7 @@ class CodeSerializer : public Serializer {
   };
 
   void SerializeObjectImpl(Handle<HeapObject> o, SlotType slot_type) override;
+  bool IsUntrustedSectionSerializer() const override { return true; }
   bool SerializeTrustedExport(Tagged<HeapObject> obj);
   bool SerializeTrustedExternalReference(
       ExternalReferenceEncoder::Value reference,

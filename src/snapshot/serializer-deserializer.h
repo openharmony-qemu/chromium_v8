@@ -206,6 +206,7 @@ class SerializerDeserializer : public RootVisitor {
       case kInitializeSelfIndirectPointer:
       case kAllocateJSDispatchEntry:
       case kProtectedPointerPrefix:
+      case kIndirectPointerPrefix:
         return true;
       case kNewObject:
       case kBackref:
@@ -228,7 +229,6 @@ class SerializerDeserializer : public RootVisitor {
       case kResolvePendingForwardRef:
       case kNewContextlessMetaMap:
       case kNewContextfulMetaMap:
-      case kIndirectPointerPrefix:
       case kJSDispatchEntry:
       case kTrustedExportRef:
       case kUntrustedRef:
