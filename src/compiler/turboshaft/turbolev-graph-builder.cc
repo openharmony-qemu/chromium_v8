@@ -1385,7 +1385,8 @@ class GraphBuildingNodeProcessor {
               function_data->receiver_is_first_param();
           wasm_call_params = graph_zone()->New<JSWasmCallParameters>(
               native_module, wasm_function_index, shared, feedback,
-              receiver_is_first_param);
+              receiver_is_first_param,
+              broker_->CanonicalPersistentHandle(function_data->internal()));
         }
       }
     }
