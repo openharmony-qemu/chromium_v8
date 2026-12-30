@@ -628,17 +628,23 @@ bool OS::SetPermissions(void* address, size_t size, MemoryPermission access) {
 
   int prot = GetProtectionFromMemoryPermission(access);
   int ret = InlineMprotect(address, size, prot);
+#if defined(V8_HOST_ARCH_ARM64) && !defined(V8_OS_DARWIN)
+  // The raw Syscall above returns -errno on failure and never sets errno.
+  if (ret < 0) errno = -ret;
+#endif
 
 #if defined(USING_OHOS) || defined(USING_OHOS_WEB)
-  if (access == MemoryPermission::kReadWriteExecute) {
+  // Only tag the VMA when the permission change actually succeeded, so that
+  // /proc/self/maps does not advertise JIT memory that is not executable.
+  if (ret == 0 && access == MemoryPermission::kReadWriteExecute) {
 #if defined(USING_OHOS)
-      uint32_t pid = static_cast<uint32_t>(GetCurrentProcessId());
-      std::string jsvm_tag_name = "JSVM_JIT_" + std::to_string(pid);
-      InlineSetVMAName(address, size, access, jsvm_tag_name.c_str());
+    uint32_t pid = static_cast<uint32_t>(GetCurrentProcessId());
+    std::string jsvm_tag_name = "JSVM_JIT_" + std::to_string(pid);
+    InlineSetVMAName(address, size, access, jsvm_tag_name.c_str());
 #elif defined(USING_OHOS_WEB)
-      uint32_t pid = static_cast<uint32_t>(GetCurrentProcessId());
-      std::string arkweb_tag_name = "ARKWEB_JIT_" + std::to_string(pid);
-      InlineSetVMAName(address, size, access, arkweb_tag_name.c_str());
+    uint32_t pid = static_cast<uint32_t>(GetCurrentProcessId());
+    std::string arkweb_tag_name = "ARKWEB_JIT_" + std::to_string(pid);
+    InlineSetVMAName(address, size, access, arkweb_tag_name.c_str());
 #endif
   }
 #endif
